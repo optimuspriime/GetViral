@@ -8,6 +8,13 @@ import {
   fetchOwnedYouTubeChannel,
   fetchYouTubeAnalyticsReport,
 } from "../lib/connectors/youtube-analytics";
+import {
+  clearPublicYouTubeAuditCache,
+  computeMedian,
+  detectCommentLanguage,
+  fetchPublicYouTubeAudit,
+  parseIsoDurationSeconds,
+} from "../lib/connectors/youtube-public-audit";
 import { searchTwitch } from "../lib/connectors/twitch";
 import { lookupKick } from "../lib/connectors/kick";
 import { searchTikTok } from "../lib/connectors/tiktok";
@@ -627,6 +634,144 @@ test("Federated Connectors Test Suite", async (t) => {
       assert.ok(creator.audienceInsights.some((i) => i.dimension === "country" && i.value === "United States"));
     } finally {
       globalThis.fetch = prevFetch;
+    }
+  });
+
+  await t.test("17. Public YouTube Audit computes recent uploads, median, engagement rate, Shorts mix & comment languages", async () => {
+    clearPublicYouTubeAuditCache();
+    assert.equal(parseIsoDurationSeconds("PT58S"), 58);
+    assert.equal(parseIsoDurationSeconds("PT12M30S"), 750);
+    assert.equal(parseIsoDurationSeconds("PT1H2M5S"), 3725);
+    assert.equal(computeMedian([100, 900, 300]), 300);
+    assert.equal(computeMedian([100, 200, 400, 1000]), 300);
+
+    assert.equal(detectCommentLanguage("बहुत बढ़िया वीडियो"), "Hindi");
+    assert.equal(detectCommentLanguage("Bhai mast video hai yaar"), "Hindi / Hinglish");
+    assert.equal(detectCommentLanguage("Muito bom cara obrigado"), "Portuguese");
+    assert.equal(detectCommentLanguage("Gracias por este gran video"), "Spanish");
+    assert.equal(detectCommentLanguage("Awesome breakdown of this build!"), "English");
+    assert.equal(detectCommentLanguage("🔥🔥❤️"), "Emoji / Symbols");
+
+    const prevKey = process.env.YOUTUBE_DATA_API_KEY;
+    const prevFetch = globalThis.fetch;
+    process.env.YOUTUBE_DATA_API_KEY = "test-public-audit-key";
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.includes("/youtube/v3/channels")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "UCpublicAudit999",
+                snippet: {
+                  title: "Creator Audit Sample",
+                  customUrl: "@auditsample",
+                  country: "IN",
+                  defaultAudioLanguage: "hi",
+                },
+                statistics: {
+                  subscriberCount: "500000",
+                  viewCount: "50000000",
+                  videoCount: "100",
+                },
+                contentDetails: {
+                  relatedPlaylists: { uploads: "UUpublicAudit999" },
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.includes("/youtube/v3/playlistItems")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              { contentDetails: { videoId: "vidLong1" } },
+              { contentDetails: { videoId: "vidShort2" } },
+              { contentDetails: { videoId: "vidLong3" } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.includes("/youtube/v3/videos")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "vidLong1",
+                snippet: { title: "Full Studio Tour", publishedAt: "2026-12-01T10:00:00Z" },
+                statistics: { viewCount: "200000", likeCount: "10000", commentCount: "1000" },
+                contentDetails: { duration: "PT10M15S" },
+              },
+              {
+                id: "vidShort2",
+                snippet: { title: "Quick Edit Trick #shorts", publishedAt: "2026-11-28T10:00:00Z" },
+                statistics: { viewCount: "100000", likeCount: "4500", commentCount: "500" },
+                contentDetails: { duration: "PT45S" },
+              },
+              {
+                id: "vidLong3",
+                snippet: { title: "Gear Breakdown", publishedAt: "2026-11-17T10:00:00Z" },
+                statistics: { viewCount: "60000", likeCount: "2700", commentCount: "300" },
+                contentDetails: { duration: "PT8M00S" },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (url.includes("/youtube/v3/commentThreads")) {
+        if (url.includes("videoId=vidShort2")) {
+          // Simulate one video having disabled comments cleanly without failing audit
+          return new Response("{}", { status: 403 });
+        }
+        return new Response(
+          JSON.stringify({
+            items: [
+              { snippet: { topLevelComment: { snippet: { textDisplay: "Bhai bahut mast video hai!" } } } },
+              { snippet: { topLevelComment: { snippet: { textDisplay: "कमाल कर दिया भाई" } } } },
+              { snippet: { topLevelComment: { snippet: { textDisplay: "Great editing quality!" } } } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const audit = await fetchPublicYouTubeAudit({ channelId: "yt-UCpublicAudit999" });
+      assert.equal(audit.channelId, "UCpublicAudit999");
+      assert.equal(audit.handle, "@auditsample");
+      assert.equal(audit.lifetimeAvgViews, 500000);
+      assert.equal(audit.summary.sampledVideos, 3);
+      assert.equal(audit.summary.recentAvgViews, 120000);
+      assert.equal(audit.summary.medianViews, 100000);
+      assert.equal(audit.summary.shortsCount, 1);
+      assert.equal(audit.summary.longFormCount, 2);
+      assert.equal(audit.summary.longFormAvgViews, 130000);
+      assert.equal(audit.summary.shortsAvgViews, 100000);
+      // (11000 + 5000 + 3000) / 360000 = 5.28%
+      assert.equal(audit.summary.engagementRatePercent, 5.28);
+      assert.equal(audit.commentSignals.commentsSampled, 3);
+      assert.equal(audit.commentSignals.videosSampled, 1);
+      assert.ok(audit.commentSignals.languages.some((l) => l.language.includes("Hindi")));
+
+      // Verify warm cache returns cached=true without hitting fetch again
+      const cachedAudit = await fetchPublicYouTubeAudit({ handle: "@auditsample" });
+      assert.equal(cachedAudit.cached, true);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey) process.env.YOUTUBE_DATA_API_KEY = prevKey;
+      else delete process.env.YOUTUBE_DATA_API_KEY;
     }
   });
 

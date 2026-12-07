@@ -2,19 +2,79 @@
 
 import Link from "next/link";
 import {
-  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Bookmark, CircleHelp, Globe2, Mail,
-  Check, CheckCircle2, Copy, ShieldCheck, Sparkles, ExternalLink, TrendingUp
+  Activity, AlertTriangle, ArrowLeft, ArrowUpRight, BarChart3, Bookmark, CircleHelp,
+  Clock, Globe2, Mail, MessageSquare, RefreshCw, Check, CheckCircle2, Copy, ShieldCheck,
+  Sparkles, ExternalLink, ThumbsUp, TrendingUp, Video
 } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useProspects } from "@/components/data-provider";
-import { TrendChart } from "@/components/charts";
+import { RecentVideosBarChart, TrendChart } from "@/components/charts";
 import { CompactMetric } from "@/components/compact-metric";
 import { platformColors, platformMetricLabel } from "@/lib/platforms";
 import { currentReach, latestMetric, reachMetricName } from "@/lib/metrics";
 import type { Creator, MetricSnapshot, PlatformAccount } from "@/lib/model";
 import { getCountryFlag } from "@/lib/country-detector";
+import { formatCompactNumber, formatExactNumber } from "@/lib/format";
 import { sanitizePublicSourceLabel } from "@/lib/public-labels";
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+interface PublicYouTubeAuditResponse {
+  available: boolean;
+  unconfigured?: boolean;
+  error?: string;
+  audit?: {
+    channelId: string;
+    creatorId: string;
+    title: string;
+    handle: string;
+    subscribers: number | null;
+    lifetimeAvgViews: number | null;
+    totalVideos: number | null;
+    retrievedAt: string;
+    cached: boolean;
+    source: string;
+    summary: {
+      sampledVideos: number;
+      recentAvgViews: number;
+      medianViews: number;
+      minViews: number;
+      maxViews: number;
+      engagementRatePercent: number;
+      totalRecentViews: number;
+      totalRecentLikes: number;
+      totalRecentComments: number;
+      shortsCount: number;
+      longFormCount: number;
+      shortsAvgViews: number | null;
+      longFormAvgViews: number | null;
+      uploadCadencePerWeek: number | null;
+    };
+    recentVideos: Array<{
+      videoId: string;
+      title: string;
+      publishedAt: string;
+      publishedDateLabel: string;
+      url: string;
+      thumbnailUrl: string | null;
+      durationSeconds: number;
+      isShort: boolean;
+      views: number;
+      likes: number;
+      comments: number;
+      engagementRate: number;
+    }>;
+    commentSignals: {
+      commentsSampled: number;
+      videosSampled: number;
+      commentsUnavailableReason: string | null;
+      languages: Array<{
+        language: string;
+        count: number;
+        sharePercent: number;
+      }>;
+    };
+  };
+}
 
 export default function CreatorProfilePage() {
   const params = useParams<{ id: string }>();
@@ -39,6 +99,9 @@ export default function CreatorProfilePage() {
     trafficSources: Array<{ sourceKey: string; label: string; views: number; sharePercent: number }>;
     audienceInsights: Creator["audienceInsights"];
   } | null>(null);
+  const [publicAudit, setPublicAudit] = useState<PublicYouTubeAuditResponse["audit"] | null>(null);
+  const [publicAuditLoading, setPublicAuditLoading] = useState(false);
+  const [publicAuditError, setPublicAuditError] = useState<string | null>(null);
 
   const savedMatch = creators.find((item) => item.id === params.id);
 
@@ -169,6 +232,51 @@ export default function CreatorProfilePage() {
       cancelled = true;
     };
   }, [creator?.id]);
+
+  const ytAccountForAudit = creator?.accounts.find((a) => a.platform === "YouTube");
+  const auditCreatorId = creator?.id ?? null;
+  const auditHandle = ytAccountForAudit?.handle ?? null;
+  const loadPublicAudit = useCallback(
+    async (bypassCache = false) => {
+      if (!auditCreatorId || !auditHandle) {
+        setPublicAudit(null);
+        setPublicAuditError(null);
+        return;
+      }
+
+      setPublicAuditLoading(true);
+      setPublicAuditError(null);
+      try {
+        const sp = new URLSearchParams();
+        if (auditCreatorId.startsWith("yt-")) {
+          sp.set("id", auditCreatorId);
+        }
+        sp.set("handle", auditHandle);
+        if (bypassCache) {
+          sp.set("refresh", "1");
+        }
+        const res = await fetch(`/api/analytics/public-youtube?${sp.toString()}`, {
+          cache: "no-store",
+        });
+        const data = (await res.json()) as PublicYouTubeAuditResponse;
+        if (data.available && data.audit) {
+          setPublicAudit(data.audit);
+        } else {
+          setPublicAudit(null);
+          setPublicAuditError(data.error || "Unable to load recent upload analytics.");
+        }
+      } catch {
+        setPublicAuditError("Network error while loading public channel audit.");
+      } finally {
+        setPublicAuditLoading(false);
+      }
+    },
+    [auditCreatorId, auditHandle],
+  );
+
+  useEffect(() => {
+    void loadPublicAudit(false);
+  }, [loadPublicAudit]);
 
   if (!creator) {
     return (
@@ -362,6 +470,269 @@ export default function CreatorProfilePage() {
           <AccountMetricCards key={account.id} account={account} />
         ))}
       </div>
+
+      {/* Public Channel Audit — Works for Any YouTube Creator Without Login */}
+      {ytAccountForAudit && (
+        <section className="card public-audit-card" aria-label="Public Channel Video and Comment Audit">
+          <div className="card-head public-audit-head">
+            <div>
+              <div className="public-audit-title-row">
+                <h2 className="card-title">
+                  <BarChart3 size={15} className="inline-icon text-green" /> Public Channel &amp; Recent Uploads Audit
+                </h2>
+                {publicAudit && (
+                  <span className="live-verified-badge capability-badge-live">
+                    {publicAudit.summary.sampledVideos} Recent Uploads
+                  </span>
+                )}
+              </div>
+              <p className="card-caption">
+                {publicAudit
+                  ? `Live analysis from public uploads & viewer comments · Retrieved ${formatDateTime(publicAudit.retrievedAt)}${publicAudit.cached ? " (cached)" : ""}`
+                  : "Analyzes recent videos, engagement rate, Shorts mix, and public comment languages for any YouTube channel"}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="button button-secondary button-sm"
+              onClick={() => void loadPublicAudit(true)}
+              disabled={publicAuditLoading}
+            >
+              <RefreshCw size={13} className={publicAuditLoading ? "spin-icon" : ""} />
+              {publicAuditLoading ? "Auditing…" : "Refresh Audit"}
+            </button>
+          </div>
+
+          {publicAuditLoading && !publicAudit ? (
+            <div className="analytics-threshold-empty" role="status">
+              <RefreshCw size={16} className="spin-icon text-green" />
+              <div>
+                <strong>Auditing recent uploads and public comments…</strong>
+                <p>Computing real engagement rate, median views, Shorts mix, and sampled viewer language signals.</p>
+              </div>
+            </div>
+          ) : publicAuditError && !publicAudit ? (
+            <div className="analytics-threshold-empty" role="status">
+              <AlertTriangle size={16} className="text-muted" />
+              <div>
+                <strong>Public Channel Audit Unavailable</strong>
+                <p>{publicAuditError}</p>
+              </div>
+            </div>
+          ) : publicAudit ? (
+            <>
+              <div className="public-audit-kpis tabular-nums">
+                <div className="public-audit-kpi">
+                  <span>Recent Avg Views</span>
+                  <strong>
+                    <CompactMetric value={publicAudit.summary.recentAvgViews} suffix="avg recent views" />
+                  </strong>
+                  <small>
+                    {publicAudit.lifetimeAvgViews !== null
+                      ? `Lifetime avg: ${formatCompactNumber(publicAudit.lifetimeAvgViews)}`
+                      : `Across ${publicAudit.summary.sampledVideos} uploads`}
+                  </small>
+                </div>
+
+                <div className="public-audit-kpi">
+                  <span>Median Views</span>
+                  <strong>
+                    <CompactMetric value={publicAudit.summary.medianViews} suffix="median views" />
+                  </strong>
+                  <small>
+                    Range: {formatCompactNumber(publicAudit.summary.minViews)} –{" "}
+                    {formatCompactNumber(publicAudit.summary.maxViews)}
+                  </small>
+                </div>
+
+                <div className="public-audit-kpi">
+                  <span>Engagement Rate</span>
+                  <strong className="text-green">
+                    {publicAudit.summary.engagementRatePercent.toFixed(2)}%
+                  </strong>
+                  <small>
+                    {formatCompactNumber(publicAudit.summary.totalRecentLikes)} likes ·{" "}
+                    {formatCompactNumber(publicAudit.summary.totalRecentComments)} comments
+                  </small>
+                </div>
+
+                <div className="public-audit-kpi">
+                  <span>Upload Cadence</span>
+                  <strong>
+                    {publicAudit.summary.uploadCadencePerWeek !== null
+                      ? `${publicAudit.summary.uploadCadencePerWeek}/wk`
+                      : "Sparse"}
+                  </strong>
+                  <small>
+                    {publicAudit.totalVideos !== null
+                      ? `${formatExactNumber(publicAudit.totalVideos)} total uploads`
+                      : `Last ${publicAudit.summary.sampledVideos} videos`}
+                  </small>
+                </div>
+
+                <div className="public-audit-kpi">
+                  <span>Shorts / Long Mix</span>
+                  <strong>
+                    {publicAudit.summary.shortsCount} / {publicAudit.summary.longFormCount}
+                  </strong>
+                  <small>
+                    {publicAudit.summary.longFormAvgViews !== null
+                      ? `Long avg: ${formatCompactNumber(publicAudit.summary.longFormAvgViews)}`
+                      : publicAudit.summary.shortsAvgViews !== null
+                      ? `Shorts avg: ${formatCompactNumber(publicAudit.summary.shortsAvgViews)}`
+                      : "Mix across recent uploads"}
+                  </small>
+                </div>
+              </div>
+
+              <div className="public-audit-split">
+                <div className="public-audit-panel">
+                  <div className="public-audit-panel-head">
+                    <h3>Recent Upload Performance</h3>
+                    <div className="public-audit-legend">
+                      <span><i style={{ background: "#16834B" }} /> Long Video</span>
+                      <span><i style={{ background: "#8B5CF6" }} /> Short (≤60s)</span>
+                    </div>
+                  </div>
+                  <RecentVideosBarChart
+                    data={[...publicAudit.recentVideos]
+                      .reverse()
+                      .map((v) => ({
+                        label: v.publishedDateLabel,
+                        title: v.title,
+                        views: v.views,
+                        likes: v.likes,
+                        comments: v.comments,
+                        engagementRate: v.engagementRate,
+                        isShort: v.isShort,
+                      }))}
+                  />
+                </div>
+
+                <div className="public-audit-panel">
+                  <div className="public-audit-panel-head">
+                    <h3>
+                      <MessageSquare size={14} className="inline-icon text-green" /> Sampled Audience Comment Languages
+                    </h3>
+                    <span className="freshness-meta">
+                      {publicAudit.commentSignals.commentsSampled > 0
+                        ? `${publicAudit.commentSignals.commentsSampled} comments across ${publicAudit.commentSignals.videosSampled} videos`
+                        : "Public comment sample"}
+                    </span>
+                  </div>
+
+                  {publicAudit.commentSignals.languages.length > 0 ? (
+                    <div className="analytics-progress-list">
+                      {publicAudit.commentSignals.languages.map((lang, idx) => (
+                        <div className="analytics-progress-item" key={lang.language}>
+                          <div className="analytics-progress-head">
+                            <span className="analytics-progress-title">{lang.language}</span>
+                            <span className="analytics-progress-stat tabular-nums">
+                              {lang.count} comments · <strong>{lang.sharePercent.toFixed(1)}%</strong>
+                            </span>
+                          </div>
+                          <div className="analytics-progress-track">
+                            <div
+                              className="analytics-progress-fill"
+                              style={{
+                                width: `${Math.min(100, Math.max(4, lang.sharePercent))}%`,
+                                background:
+                                  idx === 0 ? "#16834B" : idx === 1 ? "#8B5CF6" : "#E59A1A",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="analytics-threshold-empty" role="status">
+                      <MessageSquare size={16} className="text-muted" />
+                      <div>
+                        <strong>No Public Comment Language Sample</strong>
+                        <p>
+                          {publicAudit.commentSignals.commentsUnavailableReason ??
+                            "Public comments were unavailable on recent uploads."}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="public-audit-disclaimer">
+                    <strong>Honest Data Boundary:</strong> Language mix is sampled from public
+                    comments on recent uploads. Exact viewer age, gender, and country percentages
+                    are private to the channel owner and require Creator OAuth consent.
+                  </div>
+                </div>
+              </div>
+
+              {publicAudit.recentVideos.length > 0 && (
+                <div className="public-audit-videos-section">
+                  <div className="public-audit-panel-head">
+                    <h3>Latest {publicAudit.recentVideos.length} Uploads Breakdown</h3>
+                    <span className="freshness-meta">Hover or click any video to open on YouTube</span>
+                  </div>
+                  <div className="public-audit-videos-list">
+                    {publicAudit.recentVideos.slice(0, 10).map((video) => (
+                      <a
+                        key={video.videoId}
+                        href={video.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="public-audit-video-row"
+                      >
+                        <div className="public-audit-video-main">
+                          {video.thumbnailUrl ? (
+                            <img
+                              src={video.thumbnailUrl}
+                              alt=""
+                              className="public-audit-thumb"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <div className="public-audit-thumb-fallback">
+                              <Video size={14} />
+                            </div>
+                          )}
+                          <div className="public-audit-video-copy">
+                            <strong>{video.title}</strong>
+                            <div className="public-audit-video-meta">
+                              <span className={`public-audit-format-pill ${video.isShort ? "is-short" : ""}`}>
+                                {video.isShort ? "Short" : "Video"}
+                              </span>
+                              <span>{video.publishedDateLabel}</span>
+                              {video.durationSeconds > 0 && (
+                                <span className="tabular-nums">
+                                  <Clock size={11} className="inline-icon" /> {formatShortDuration(video.durationSeconds)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="public-audit-video-stats tabular-nums">
+                          <span>
+                            <strong>{formatCompactNumber(video.views)}</strong> views
+                          </span>
+                          <span>
+                            <ThumbsUp size={11} className="inline-icon" /> {formatCompactNumber(video.likes)}
+                          </span>
+                          <span>
+                            <MessageSquare size={11} className="inline-icon" /> {formatCompactNumber(video.comments)}
+                          </span>
+                          <span className="public-audit-eng-pill">
+                            {video.engagementRate.toFixed(2)}% eng
+                          </span>
+                          <ExternalLink size={12} className="text-muted" />
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : null}
+        </section>
+      )}
 
       {/* Profile Details & Snapshot History */}
       <div className="profile-content-grid">
@@ -862,4 +1233,15 @@ function formatDateTime(value?: string | null) {
     minute: "2-digit",
     timeZoneName: "short",
   });
+}
+
+function formatShortDuration(totalSeconds: number) {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours > 0) {
+    return `${hours}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${mins}:${String(secs).padStart(2, "0")}`;
 }

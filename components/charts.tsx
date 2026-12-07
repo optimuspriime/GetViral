@@ -525,3 +525,72 @@ export function shortNumber(value: number) {
   if (typeof value !== "number" || isNaN(value)) return "0";
   return formatCompactNumber(value);
 }
+
+export interface RecentVideoChartDatum {
+  label: string;
+  title: string;
+  views: number;
+  likes: number;
+  comments: number;
+  engagementRate: number;
+  isShort: boolean;
+}
+
+export function RecentVideosBarChart({ data }: { data: RecentVideoChartDatum[] }) {
+  const mounted = useMounted();
+  const { reducedMotion, chartAxis, chartTooltipStyle, gridStroke } = useAppearanceFlags();
+
+  if (!mounted || !data.length) {
+    return (
+      <div className="chart-wrap compact">
+        <div className="chart-empty">
+          {!mounted ? "Loading video performance..." : "No recent video stats available."}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="chart-wrap">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 10, right: 12, left: 6, bottom: 4 }}>
+          <CartesianGrid stroke={gridStroke} strokeDasharray="3 4" vertical={false} />
+          <XAxis dataKey="label" tick={chartAxis} axisLine={false} tickLine={false} dy={6} />
+          <YAxis
+            tick={chartAxis}
+            axisLine={false}
+            tickLine={false}
+            width={62}
+            tickFormatter={shortNumber}
+          />
+          <Tooltip
+            contentStyle={chartTooltipStyle}
+            formatter={(value, _name, item) => {
+              const row = (item as { payload?: RecentVideoChartDatum })?.payload;
+              const meta = row
+                ? ` · ${row.engagementRate.toFixed(2)}% eng · ${row.isShort ? "Short" : "Video"}`
+                : "";
+              return [`${formatExactNumber(Number(value))} views${meta}`, row?.title ?? "Views"];
+            }}
+            labelFormatter={(dateLabel) => `Upload Date: ${dateLabel}`}
+          />
+          <Bar
+            dataKey="views"
+            radius={[6, 6, 0, 0]}
+            maxBarSize={28}
+            isAnimationActive={!reducedMotion}
+            animationDuration={500}
+            animationEasing="ease-out"
+          >
+            {data.map((entry, idx) => (
+              <Cell
+                key={`${entry.label}-${idx}`}
+                fill={entry.isShort ? "#8B5CF6" : "#16834B"}
+              />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
