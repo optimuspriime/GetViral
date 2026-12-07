@@ -672,7 +672,7 @@ export default function CreatorProfilePage() {
                     <span className="freshness-meta">Hover or click any video to open on YouTube</span>
                   </div>
                   <div className="public-audit-videos-list">
-                    {publicAudit.recentVideos.slice(0, 10).map((video) => (
+                    {publicAudit.recentVideos.map((video) => (
                       <a
                         key={video.videoId}
                         href={video.url}

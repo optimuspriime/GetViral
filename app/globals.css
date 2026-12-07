@@ -6143,6 +6143,7 @@ html[data-surface-mode="dark"] .creator-authorized-panel {
 
 .public-audit-video-row {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
@@ -6153,7 +6154,7 @@ html[data-surface-mode="dark"] .creator-authorized-panel {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow-x: hidden;
   text-decoration: none;
   color: inherit;
   transition: border-color 0.16s ease, transform 0.16s ease;
