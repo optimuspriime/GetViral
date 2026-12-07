@@ -5149,6 +5149,7 @@ html[data-surface-mode="dark"] .list-item.selected {
 
 html[data-surface-mode="dark"] .data-table th,
 html[data-surface-mode="dark"] .discovery-table th:first-child,
+html[data-surface-mode="dark"] .discovery-table th:last-child,
 html[data-surface-mode="dark"] .list-row-header {
   background: #13251B;
   border-color: rgba(255, 255, 255, 0.1);
@@ -6326,6 +6327,130 @@ html[data-surface-mode="dark"] .public-audit-format-pill.is-short {
     flex-wrap: wrap;
     width: 100%;
   }
+}
+
+/* ==========================================================================
+   Sticky Top Horizontal Table Scrollbar (/discover)
+   ========================================================================== */
+
+.table-top-scroll-sticky {
+  position: sticky;
+  top: 74px;
+  z-index: 12;
+  background: rgba(244, 251, 244, 0.96);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(22, 131, 75, 0.16);
+  padding: 8px 14px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.table-top-scroll-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.table-top-scroll-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #166534;
+}
+
+.table-top-pan-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.table-pan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(22, 131, 75, 0.28);
+  background: #ffffff;
+  color: #14532d;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.table-pan-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary, #16834b) 12%, #ffffff);
+  border-color: var(--accent-primary, #16834b);
+}
+
+.table-pan-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.table-top-scrollbar {
+  width: 100%;
+  min-height: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: auto;
+  scrollbar-color: var(--accent-primary, #16834b) rgba(22, 131, 75, 0.12);
+}
+
+.table-top-scrollbar::-webkit-scrollbar {
+  height: 12px;
+}
+
+.table-top-scrollbar::-webkit-scrollbar-track {
+  background: rgba(22, 131, 75, 0.1);
+  border-radius: 999px;
+}
+
+.table-top-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--accent-primary, #16834b);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.table-top-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-dark, #0e5c34);
+  background-clip: content-box;
+}
+
+.table-top-scrollbar-spacer {
+  height: 1px;
+  pointer-events: none;
+}
+
+html[data-surface-mode="dark"] .table-top-scroll-sticky {
+  background: rgba(14, 27, 20, 0.94);
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-surface-mode="dark"] .table-top-scroll-label {
+  color: #a7f3d0;
+}
+
+html[data-surface-mode="dark"] .table-pan-btn {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ecfdf5;
+}
+
+html[data-surface-mode="dark"] .table-pan-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-primary, #16834b) 35%, rgba(255, 255, 255, 0.08));
+}
+
+html[data-surface-mode="dark"] .table-top-scrollbar {
+  scrollbar-color: var(--accent-primary, #34d399) rgba(255, 255, 255, 0.1);
+}
+
+html[data-surface-mode="dark"] .table-top-scrollbar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.09);
 }
 
 

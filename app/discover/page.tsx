@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Bookmark, Download, Search, SlidersHorizontal, UserPlus, UserRoundSearch, X,
+  Bookmark, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, UserPlus, UserRoundSearch, X,
   Check, Sparkles, RefreshCw, Zap, Info, AlertCircle, Lock
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -270,6 +270,16 @@ export default function DiscoverPage() {
   const requestSeqRef = useRef(0);
   const didMountRef = useRef(false);
   const skipNextPageResetRef = useRef(false);
+  const topScrollRef = useRef<HTMLDivElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const tableElRef = useRef<HTMLTableElement>(null);
+  const syncingScrollSourceRef = useRef<"top" | "bottom" | null>(null);
+  const [tableScrollMetrics, setTableScrollMetrics] = useState({
+    scrollWidth: 1220,
+    clientWidth: 1000,
+    scrollLeft: 0,
+    hasOverflow: false,
+  });
 
   // Direct handle lookup modal state
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -805,6 +815,86 @@ export default function DiscoverPage() {
     const start = (currentPage - 1) * pageSize;
     return results.slice(start, start + pageSize);
   }, [results, currentPage, pageSize]);
+
+  const updateTableScrollMetrics = useCallback(() => {
+    const wrap = tableWrapRef.current;
+    if (!wrap) return;
+    const sw = tableElRef.current?.scrollWidth ?? wrap.scrollWidth;
+    const cw = wrap.clientWidth;
+    setTableScrollMetrics((prev) => {
+      const hasOverflow = sw - cw > 4;
+      if (
+        prev.scrollWidth === sw &&
+        prev.clientWidth === cw &&
+        prev.scrollLeft === wrap.scrollLeft &&
+        prev.hasOverflow === hasOverflow
+      ) {
+        return prev;
+      }
+      return {
+        scrollWidth: sw,
+        clientWidth: cw,
+        scrollLeft: wrap.scrollLeft,
+        hasOverflow,
+      };
+    });
+  }, []);
+
+  useEffect(() => {
+    updateTableScrollMetrics();
+    const wrap = tableWrapRef.current;
+    const table = tableElRef.current;
+    if (!wrap || typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateTableScrollMetrics);
+      return () => window.removeEventListener("resize", updateTableScrollMetrics);
+    }
+    const ro = new ResizeObserver(updateTableScrollMetrics);
+    ro.observe(wrap);
+    if (table) ro.observe(table);
+    return () => ro.disconnect();
+  }, [updateTableScrollMetrics, paginatedResults.length, isSearching]);
+
+  function handleTopScroll() {
+    const top = topScrollRef.current;
+    const wrap = tableWrapRef.current;
+    if (!top || !wrap) return;
+    if (syncingScrollSourceRef.current === "bottom") return;
+    syncingScrollSourceRef.current = "top";
+    wrap.scrollLeft = top.scrollLeft;
+    setTableScrollMetrics((prev) =>
+      prev.scrollLeft === top.scrollLeft ? prev : { ...prev, scrollLeft: top.scrollLeft },
+    );
+    window.requestAnimationFrame(() => {
+      if (syncingScrollSourceRef.current === "top") {
+        syncingScrollSourceRef.current = null;
+      }
+    });
+  }
+
+  function handleBottomScroll() {
+    const top = topScrollRef.current;
+    const wrap = tableWrapRef.current;
+    if (!wrap) return;
+    if (syncingScrollSourceRef.current === "top") return;
+    syncingScrollSourceRef.current = "bottom";
+    if (top && Math.abs(top.scrollLeft - wrap.scrollLeft) > 1) {
+      top.scrollLeft = wrap.scrollLeft;
+    }
+    setTableScrollMetrics((prev) =>
+      prev.scrollLeft === wrap.scrollLeft ? prev : { ...prev, scrollLeft: wrap.scrollLeft },
+    );
+    window.requestAnimationFrame(() => {
+      if (syncingScrollSourceRef.current === "bottom") {
+        syncingScrollSourceRef.current = null;
+      }
+    });
+  }
+
+  function scrollTableBy(delta: number) {
+    const wrap = tableWrapRef.current;
+    if (!wrap) return;
+    wrap.scrollBy({ left: delta, behavior: "smooth" });
+  }
 
   const appliedFilters: { label: string; clear: () => void }[] = [];
   if (filters.query.trim())
@@ -1696,11 +1786,62 @@ export default function DiscoverPage() {
               <>
                 {/* Desktop Results Table (>= 769px) */}
                 <div className="discovery-table-wrap">
-                  <div className="table-scroll-cue">
-                    <span>← Swipe horizontally to view all columns &amp; source timestamps →</span>
-                  </div>
-                  <div className="table-wrap">
-                    <table className="data-table discovery-table">
+                  {tableScrollMetrics.hasOverflow && (
+                    <div
+                      className="table-top-scroll-sticky"
+                      role="region"
+                      aria-label="Table horizontal scroll controls"
+                    >
+                      <div className="table-top-scroll-meta">
+                        <span className="table-top-scroll-label">
+                          Columns View · Drag bar or click arrows to see all columns
+                        </span>
+                        <div className="table-top-pan-buttons">
+                          <button
+                            type="button"
+                            className="table-pan-btn"
+                            onClick={() => scrollTableBy(-320)}
+                            disabled={tableScrollMetrics.scrollLeft <= 2}
+                            aria-label="Scroll table columns left"
+                          >
+                            <ChevronLeft size={14} /> Left
+                          </button>
+                          <button
+                            type="button"
+                            className="table-pan-btn"
+                            onClick={() => scrollTableBy(320)}
+                            disabled={
+                              tableScrollMetrics.scrollLeft >=
+                              Math.max(
+                                0,
+                                tableScrollMetrics.scrollWidth - tableScrollMetrics.clientWidth - 2,
+                              )
+                            }
+                            aria-label="Scroll table columns right"
+                          >
+                            Right <ChevronRight size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <div
+                        ref={topScrollRef}
+                        className="table-top-scrollbar"
+                        onScroll={handleTopScroll}
+                        aria-label="Top horizontal table scrollbar"
+                      >
+                        <div
+                          className="table-top-scrollbar-spacer"
+                          style={{ width: tableScrollMetrics.scrollWidth }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <div
+                    ref={tableWrapRef}
+                    className="table-wrap"
+                    onScroll={handleBottomScroll}
+                  >
+                    <table ref={tableElRef} className="data-table discovery-table">
                       <thead>
                         <tr>
                           <th>Creator</th>
