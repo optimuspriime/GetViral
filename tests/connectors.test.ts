@@ -15,6 +15,12 @@ import {
   fetchPublicYouTubeAudit,
   parseIsoDurationSeconds,
 } from "../lib/connectors/youtube-public-audit";
+import {
+  clearRankingsCache,
+  computeStreamingRollups,
+  getStreamingRankings,
+  stitchStreamSession,
+} from "../lib/connectors/rankings";
 import { searchTwitch } from "../lib/connectors/twitch";
 import { lookupKick } from "../lib/connectors/kick";
 import { searchTikTok } from "../lib/connectors/tiktok";
@@ -771,6 +777,137 @@ test("Federated Connectors Test Suite", async (t) => {
     } finally {
       globalThis.fetch = prevFetch;
       if (prevKey) process.env.YOUTUBE_DATA_API_KEY = prevKey;
+      else delete process.env.YOUTUBE_DATA_API_KEY;
+    }
+  });
+
+  await t.test("18. Streaming Telemetry Rollups, Disconnect Stitching (<=15m) & Live Rankings Snapshot", async () => {
+    clearRankingsCache();
+
+    // Single sample must NOT fabricate hours watched
+    const singleRollup = computeStreamingRollups([
+      { polledAt: "2026-12-21T10:00:00.000Z", ccv: 12000 },
+    ]);
+    assert.equal(singleRollup.hoursWatched, 0);
+    assert.equal(singleRollup.peakCcv, 12000);
+    assert.equal(singleRollup.sampleCount, 1);
+
+    // Multi-sample time-weighted integration: 10,000 for 30m -> 14,000 avg 12,000 = 6,000 HW
+    const multiRollup = computeStreamingRollups([
+      { polledAt: "2026-12-21T10:00:00.000Z", ccv: 10000 },
+      { polledAt: "2026-12-21T10:30:00.000Z", ccv: 14000 },
+      { polledAt: "2026-12-21T11:00:00.000Z", ccv: 14000 },
+    ]);
+    assert.equal(multiRollup.airtimeMinutes, 60);
+    assert.equal(multiRollup.peakCcv, 14000);
+    assert.equal(multiRollup.hoursWatched, 13000);
+    assert.equal(multiRollup.avgCcv, 13000);
+
+    // Session stitcher merges <=15m reconnects cleanly vs opening fresh after >30m gap
+    const sess1 = stitchStreamSession({
+      existing: null,
+      accountId: "acc-yt-1",
+      platform: "YouTube",
+      externalStreamId: "vid-live-1",
+      title: "Championship Finals",
+      category: "Gaming",
+      language: "English",
+      polledAt: "2026-12-21T10:00:00.000Z",
+      ccv: 10000,
+    });
+    const sess2 = stitchStreamSession({
+      existing: sess1,
+      accountId: "acc-yt-1",
+      platform: "YouTube",
+      externalStreamId: "vid-live-1",
+      title: "Championship Finals",
+      category: "Gaming",
+      language: "English",
+      polledAt: "2026-12-21T10:12:00.000Z",
+      ccv: 15000,
+    });
+    assert.equal(sess2.id, sess1.id, "Merged brief <=15m interval into same stream session");
+    assert.equal(sess2.sampleCount, 2);
+    assert.equal(sess2.peakCcv, 15000);
+    assert.equal(sess2.hoursWatched, 2500);
+
+    // Verify getStreamingRankings aggregates live YouTube streams & categories cleanly
+    const prevYtKey = process.env.YOUTUBE_DATA_API_KEY;
+    const prevFetch = globalThis.fetch;
+    process.env.YOUTUBE_DATA_API_KEY = "test-live-rankings-key";
+    delete process.env.TWITCH_CLIENT_ID;
+    delete process.env.TWITCH_CLIENT_SECRET;
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.includes("/youtube/v3/search") && url.includes("eventType=live")) {
+        return new Response(
+          JSON.stringify({ items: [{ id: { videoId: "liveVidA" } }] }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/youtube/v3/search")) {
+        return new Response(
+          JSON.stringify({ items: [{ id: { channelId: "UCchanLiveA" } }] }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/youtube/v3/videos")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "liveVidA",
+                snippet: {
+                  channelId: "UCchanLiveA",
+                  channelTitle: "Arena Pro Live",
+                  title: "Grand Finals Stream",
+                  defaultAudioLanguage: "en",
+                },
+                liveStreamingDetails: {
+                  concurrentViewers: "42500",
+                  actualStartTime: "2026-12-21T09:00:00Z",
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/youtube/v3/channels")) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                id: "UCchanLiveA",
+                snippet: { title: "Arena Pro Live", customUrl: "@arenaprolive", country: "US" },
+                statistics: { subscriberCount: "950000", viewCount: "40000000", videoCount: "400" },
+                topicDetails: { topicCategories: ["https://en.wikipedia.org/wiki/Video_game_culture"] },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("kick.com/api/v2/channels")) {
+        return new Response("{}", { status: 404 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const snapshot = await getStreamingRankings({ bypassCache: true });
+      assert.equal(snapshot.summary.liveBroadcastsNow, 1);
+      assert.equal(snapshot.summary.peakStreamViewers, 42500);
+      assert.equal(snapshot.summary.peakStreamName, "Arena Pro Live");
+      assert.equal(snapshot.liveStreams[0]?.recordedHoursWatched, null, "1st poll does not fabricate Hours Watched");
+      assert.equal(snapshot.topCategories[0]?.category, "Gaming");
+      const twitchOverview = snapshot.platformOverview.find((p) => p.platform === "Twitch");
+      assert.equal(twitchOverview?.connected, false);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevYtKey) process.env.YOUTUBE_DATA_API_KEY = prevYtKey;
       else delete process.env.YOUTUBE_DATA_API_KEY;
     }
   });

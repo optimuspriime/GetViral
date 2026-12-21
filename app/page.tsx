@@ -3,19 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  BarChart3, CircleHelp, Clock3, Lock, Users, Video, Radio, ChevronRight,
+  BarChart3, CircleHelp, Clock3, Flame, Lock, Trophy, Users, Video, Radio, ChevronRight,
   Bookmark, Sparkles, CheckCircle2, X, Search, Globe, ShieldCheck
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useProspects } from "@/components/data-provider";
 import {
-  ComparisonBarChart, PlatformChart
+  CategoryChart, ComparisonBarChart, PlatformChart
 } from "@/components/charts";
 import { CompactMetric } from "@/components/compact-metric";
 import { BrandMark } from "@/components/brand-mark";
 import { platformColors } from "@/lib/platforms";
 import { INTEGRATIONS, type IntegrationHealthItem } from "@/lib/integrations";
-import type { Creator, PlatformAccount } from "@/lib/model";
+import type { Creator, Platform, PlatformAccount } from "@/lib/model";
+import { formatCompactNumber } from "@/lib/format";
 import { currentFollowers, currentReach, reachMetricName } from "@/lib/metrics";
 import { getCountryFlag } from "@/lib/country-detector";
 import { useDialogAccessibility } from "@/lib/use-dialog-accessibility";
@@ -37,6 +38,30 @@ export default function DashboardPage() {
 
   const isQuotaExhausted = subscription.totalQuota !== -1 && subscription.searchesRemaining <= 0;
   const [connectorsLoaded, setConnectorsLoaded] = useState(false);
+  const [rankingsLoaded, setRankingsLoaded] = useState(false);
+  const [rankingsPreview, setRankingsPreview] = useState<{
+    summary: {
+      liveBroadcastsNow: number;
+      totalLiveViewers: number;
+      topCategory: string | null;
+      trackedChannels: number;
+    };
+    liveStreams: Array<{
+      rank: number;
+      creatorId: string;
+      name: string;
+      handle: string;
+      platform: Platform;
+      category: string;
+      concurrentViewers: number;
+      title: string;
+    }>;
+    topCategories: Array<{
+      category: string;
+      totalLiveViewers: number;
+      trackedChannelsCount: number;
+    }>;
+  } | null>(null);
   const [integrationsHealth, setIntegrationsHealth] = useState<IntegrationHealthItem[]>(() =>
     INTEGRATIONS.map((i) => ({
       ...i,
@@ -61,6 +86,20 @@ export default function DashboardPage() {
       })
       .catch(() => {})
       .finally(() => setConnectorsLoaded(true));
+
+    fetch("/api/rankings")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.liveStreams)) {
+          setRankingsPreview({
+            summary: data.summary,
+            liveStreams: data.liveStreams.slice(0, 5),
+            topCategories: (data.topCategories ?? []).slice(0, 6),
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => setRankingsLoaded(true));
   }, []);
 
   const activeConnectors = useMemo(
@@ -467,6 +506,107 @@ export default function DashboardPage() {
             );
           })}
         </div>
+      </section>
+
+      {/* Live Streaming Pulse & Top Categories (Streams Charts–inspired live hub preview) */}
+      <section className="card dashboard-live-pulse" style={{ marginBottom: 24, padding: "20px 24px" }}>
+        <div className="card-head" style={{ marginBottom: 16 }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <h2 className="card-title">Live Broadcasts &amp; Category Rankings</h2>
+              {rankingsLoaded && rankingsPreview && (
+                <span className="live-verified-badge capability-badge-live">
+                  <Flame size={11} /> {rankingsPreview.summary.liveBroadcastsNow} live ·{" "}
+                  {formatCompactNumber(rankingsPreview.summary.totalLiveViewers)} viewers
+                </span>
+              )}
+            </div>
+            <p className="card-caption">
+              Real-time broadcasts, concurrent viewer leaders, and active niche directories across connected platforms
+            </p>
+          </div>
+          <Link href="/rankings" className="button button-primary button-sm">
+            <Trophy size={13} /> Open Full Rankings
+          </Link>
+        </div>
+
+        {!rankingsLoaded ? (
+          <div className="dashboard-live-skeleton">
+            <div className="skeleton-pill" style={{ width: "42%", height: 18 }} />
+            <div className="skeleton-pill" style={{ width: "74%", height: 18 }} />
+            <div className="skeleton-pill" style={{ width: "58%", height: 18 }} />
+          </div>
+        ) : rankingsPreview && (rankingsPreview.liveStreams.length > 0 || rankingsPreview.topCategories.length > 0) ? (
+          <div className="dashboard-live-grid">
+            <div className="dashboard-live-list">
+              <div className="dashboard-live-subhead">
+                <strong>Top Live Broadcasts Right Now</strong>
+                <Link href="/rankings" className="dashboard-live-more">
+                  See leaderboard →
+                </Link>
+              </div>
+              {rankingsPreview.liveStreams.length > 0 ? (
+                <div className="dashboard-live-rows">
+                  {rankingsPreview.liveStreams.map((stream) => (
+                    <Link
+                      key={`${stream.platform}-${stream.creatorId}`}
+                      href={`/creators/${encodeURIComponent(stream.creatorId)}?platform=${encodeURIComponent(
+                        stream.platform,
+                      )}&handle=${encodeURIComponent(stream.handle)}`}
+                      className="dashboard-live-row"
+                    >
+                      <div className="dashboard-live-row-left">
+                        <span className="rankings-row-num tabular-nums">#{stream.rank}</span>
+                        <span
+                          className="platform-dot"
+                          style={{ background: platformColors[stream.platform] }}
+                        />
+                        <div className="dashboard-live-row-info">
+                          <strong>{stream.name}</strong>
+                          <small>
+                            {stream.platform} · {stream.category}
+                          </small>
+                        </div>
+                      </div>
+                      <span className="rankings-live-inline tabular-nums">
+                        <i /> <CompactMetric value={stream.concurrentViewers} suffix="live viewers" />
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="chart-empty" style={{ minHeight: 140 }}>
+                  No active live streams returned right now.
+                </div>
+              )}
+            </div>
+
+            <div className="dashboard-live-categories">
+              <div className="dashboard-live-subhead">
+                <strong>Active Niche &amp; Game Categories</strong>
+                <span className="muted" style={{ fontSize: 11.5 }}>
+                  Click bar to explore
+                </span>
+              </div>
+              <CategoryChart
+                data={rankingsPreview.topCategories.map((c) => ({
+                  name: c.category,
+                  count: c.totalLiveViewers > 0 ? c.totalLiveViewers : c.trackedChannelsCount,
+                }))}
+                itemLabel="viewers / channels"
+                onSelect={(catName) => router.push(`/discover?category=${encodeURIComponent(catName)}`)}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="empty-state" style={{ padding: "18px 0" }}>
+            <strong>Live Stream Feed Unavailable</strong>
+            <p>Connect active YouTube, Kick, or Twitch feeds to inspect live concurrent viewer rankings.</p>
+            <Link href="/rankings" className="button button-secondary button-sm">
+              Open Rankings &amp; Live Radar
+            </Link>
+          </div>
+        )}
       </section>
 
       {/* If saved creators exist, render workspace portfolio charts; otherwise show clearly labeled sample preview */}
