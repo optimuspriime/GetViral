@@ -1,7 +1,12 @@
 import "server-only";
 import type { Platform } from "@/lib/model";
 import { detectCreatorCountry, resolveCountryCode } from "@/lib/country-detector";
-import { detectCreatorLanguage, extractYouTubeCategory } from "@/lib/creator-metadata";
+import {
+  detectCreatorLanguage,
+  extractContentTypeFormat,
+  extractYouTubeCategory,
+  formatChannelAgeLabel,
+} from "@/lib/creator-metadata";
 import { lookupKick } from "@/lib/connectors/kick";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { sanitizePublicSourceLabel } from "@/lib/public-labels";
@@ -30,6 +35,12 @@ export interface StitchedStreamSession {
   sampleCount: number;
 }
 
+export interface VerifiedAudienceSlice {
+  label: string;
+  sharePercent: number;
+  source: string;
+}
+
 export interface LiveBroadcastEntry {
   rank: number;
   creatorId: string;
@@ -42,8 +53,13 @@ export interface LiveBroadcastEntry {
   avatarUrl: string | null;
   title: string;
   category: string;
+  contentType: string;
+  channelAgeLabel: string | null;
   country: string | null;
   language: string | null;
+  verifiedAudienceCountry: VerifiedAudienceSlice | null;
+  verifiedAudienceAge: VerifiedAudienceSlice | null;
+  businessEmail: string | null;
   isLive: boolean;
   concurrentViewers: number;
   peakViewers: number;
@@ -68,8 +84,13 @@ export interface RankedChannelEntry {
   profileUrl: string;
   avatarUrl: string | null;
   category: string;
+  contentType: string;
+  channelAgeLabel: string | null;
   country: string | null;
   language: string | null;
+  verifiedAudienceCountry: VerifiedAudienceSlice | null;
+  verifiedAudienceAge: VerifiedAudienceSlice | null;
+  businessEmail: string | null;
   isLive: boolean;
   concurrentViewers: number | null;
   followers: number | null;
@@ -423,6 +444,7 @@ async function fetchLiveYouTubeStreams(now: string): Promise<{
       customUrl?: string;
       description?: string;
       country?: string;
+      publishedAt?: string;
       defaultAudioLanguage?: string;
       defaultLanguage?: string;
       thumbnails?: { high?: { url: string }; default?: { url: string } };
@@ -521,6 +543,10 @@ async function fetchLiveYouTubeStreams(now: string): Promise<{
           ? Math.max(1, Math.round((new Date(now).getTime() - startedMs) / 60000))
           : null;
 
+    const chEmailMatch = (ch?.snippet.description || v.snippet.description || "").match(
+      /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i,
+    );
+
     liveStreams.push({
       rank: 0,
       creatorId: `yt-${v.snippet.channelId}`,
@@ -537,8 +563,18 @@ async function fetchLiveYouTubeStreams(now: string): Promise<{
         null,
       title: v.snippet.title,
       category,
+      contentType: extractContentTypeFormat({
+        category,
+        title: v.snippet.title,
+        bio: ch?.snippet.description,
+        isLiveStream: true,
+      }),
+      channelAgeLabel: formatChannelAgeLabel(ch?.snippet.publishedAt),
       country,
       language,
+      verifiedAudienceCountry: null,
+      verifiedAudienceAge: null,
+      businessEmail: chEmailMatch ? chEmailMatch[1].toLowerCase() : null,
       isLive: true,
       concurrentViewers: ccv,
       peakViewers: stitched.peakCcv,
@@ -588,6 +624,10 @@ async function fetchLiveYouTubeStreams(now: string): Promise<{
     const accountId = `acc-yt-${ch.id}`;
     const matchingLive = liveStreams.find((ls) => ls.accountId === accountId);
 
+    const emailMatch = (ch.snippet.description || "").match(
+      /([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i,
+    );
+
     extraChannels.push({
       rank: 0,
       creatorId: `yt-${ch.id}`,
@@ -598,8 +638,18 @@ async function fetchLiveYouTubeStreams(now: string): Promise<{
       profileUrl: `https://www.youtube.com/${handle}`,
       avatarUrl: ch.snippet.thumbnails?.high?.url || ch.snippet.thumbnails?.default?.url || null,
       category,
+      contentType: extractContentTypeFormat({
+        category,
+        title: ch.snippet.title,
+        bio: ch.snippet.description,
+        isLiveStream: Boolean(matchingLive),
+      }),
+      channelAgeLabel: formatChannelAgeLabel(ch.snippet.publishedAt),
       country,
       language,
+      verifiedAudienceCountry: null,
+      verifiedAudienceAge: null,
+      businessEmail: emailMatch ? emailMatch[1].toLowerCase() : null,
       isLive: Boolean(matchingLive),
       concurrentViewers: matchingLive?.concurrentViewers ?? null,
       followers: subscribers,
@@ -706,8 +756,17 @@ async function fetchLiveTwitchStreams(now: string): Promise<{
           : null,
         title: s.title,
         category: s.game_name || "Just Chatting",
+        contentType: extractContentTypeFormat({
+          category: s.game_name || "Just Chatting",
+          title: s.title,
+          isLiveStream: true,
+        }),
+        channelAgeLabel: null,
         country: detectCreatorCountry(s.user_login, s.user_name),
         language: lang,
+        verifiedAudienceCountry: null,
+        verifiedAudienceAge: null,
+        businessEmail: null,
         isLive: true,
         concurrentViewers: s.viewer_count,
         peakViewers: stitched.peakCcv,
@@ -773,8 +832,19 @@ async function fetchLiveKickChannels(now: string): Promise<{
           avatarUrl: item.avatarUrl,
           title: item.bio || `${item.name} Live`,
           category: item.category || "Just Chatting",
+          contentType:
+            item.contentType ||
+            extractContentTypeFormat({
+              category: item.category || "Just Chatting",
+              title: item.bio,
+              isLiveStream: true,
+            }),
+          channelAgeLabel: null,
           country: item.country,
           language: item.language ?? null,
+          verifiedAudienceCountry: null,
+          verifiedAudienceAge: null,
+          businessEmail: item.businessContact?.email ?? null,
           isLive: true,
           concurrentViewers: ccv,
           peakViewers: stitched.peakCcv,
@@ -800,8 +870,19 @@ async function fetchLiveKickChannels(now: string): Promise<{
         profileUrl: item.profileUrl,
         avatarUrl: item.avatarUrl,
         category: item.category || "Just Chatting",
+        contentType:
+          item.contentType ||
+          extractContentTypeFormat({
+            category: item.category || "Just Chatting",
+            bio: item.bio,
+            isLiveStream: Boolean(item.isLiveStream),
+          }),
+        channelAgeLabel: null,
         country: item.country,
         language: item.language ?? null,
+        verifiedAudienceCountry: null,
+        verifiedAudienceAge: null,
+        businessEmail: item.businessContact?.email ?? null,
         isLive: Boolean(item.isLiveStream),
         concurrentViewers: item.isLiveStream ? ccv : null,
         followers: item.followers,
@@ -934,8 +1015,14 @@ export async function getStreamingRankings(options?: {
       profileUrl: ls.profileUrl,
       avatarUrl: ls.avatarUrl,
       category: ls.category,
-      country: ls.country,
-      language: ls.language,
+      contentType: ls.contentType ?? existing?.contentType ?? "Live Stream",
+      country: ls.country ?? existing?.country ?? null,
+      language: ls.language ?? existing?.language ?? null,
+      channelAgeLabel: existing?.channelAgeLabel ?? ls.channelAgeLabel ?? null,
+      verifiedAudienceCountry:
+        existing?.verifiedAudienceCountry ?? ls.verifiedAudienceCountry ?? null,
+      verifiedAudienceAge: existing?.verifiedAudienceAge ?? ls.verifiedAudienceAge ?? null,
+      businessEmail: existing?.businessEmail ?? ls.businessEmail ?? null,
       isLive: true,
       concurrentViewers: ls.concurrentViewers,
       followers: existing?.followers ?? ls.subscribers,
@@ -957,6 +1044,8 @@ export async function getStreamingRankings(options?: {
       return (b.followers ?? b.reach ?? 0) - (a.followers ?? a.reach ?? 0);
     })
     .map((ch, idx) => ({ ...ch, rank: idx + 1 }));
+
+  await enrichRankingsWithAuthorizedInsights(liveStreams, topChannels);
 
   // Aggregate categories dynamically from real observed live streams + channels
   const categoryMap = new Map<
@@ -1136,4 +1225,77 @@ export async function getStreamingRankings(options?: {
   };
 
   return payload;
+}
+
+async function enrichRankingsWithAuthorizedInsights(
+  liveStreams: LiveBroadcastEntry[],
+  topChannels: RankedChannelEntry[],
+): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+
+  const creatorIds = Array.from(
+    new Set(
+      [
+        ...liveStreams.map((s) => s.creatorId),
+        ...topChannels.map((c) => c.creatorId),
+      ].filter(Boolean),
+    ),
+  ).slice(0, 150);
+
+  if (creatorIds.length === 0) return;
+
+  try {
+    const { data, error } = await supabase
+      .from("audience_insights")
+      .select("creator_id, dimension, value, amount, source")
+      .in("creator_id", creatorIds)
+      .eq("status", "creator_authorized");
+
+    if (error || !data || data.length === 0) return;
+
+    const topCountryByCreator = new Map<string, VerifiedAudienceSlice>();
+    const topDemographicByCreator = new Map<string, VerifiedAudienceSlice>();
+
+    for (const row of data) {
+      const sharePercent = row.amount !== null ? Number(row.amount) : 0;
+      if (!row.value || !Number.isFinite(sharePercent)) continue;
+
+      const slice: VerifiedAudienceSlice = {
+        label: String(row.value),
+        sharePercent: Math.round(sharePercent * 10) / 10,
+        source: sanitizePublicSourceLabel(
+          "YouTube",
+          row.source || "Creator Authorized Analytics",
+        ),
+      };
+
+      if (row.dimension === "country") {
+        const existing = topCountryByCreator.get(row.creator_id);
+        if (!existing || slice.sharePercent > existing.sharePercent) {
+          topCountryByCreator.set(row.creator_id, slice);
+        }
+      } else if (row.dimension === "demographic") {
+        const existing = topDemographicByCreator.get(row.creator_id);
+        if (!existing || slice.sharePercent > existing.sharePercent) {
+          topDemographicByCreator.set(row.creator_id, slice);
+        }
+      }
+    }
+
+    for (const s of liveStreams) {
+      s.verifiedAudienceCountry =
+        topCountryByCreator.get(s.creatorId) ?? s.verifiedAudienceCountry ?? null;
+      s.verifiedAudienceAge =
+        topDemographicByCreator.get(s.creatorId) ?? s.verifiedAudienceAge ?? null;
+    }
+    for (const c of topChannels) {
+      c.verifiedAudienceCountry =
+        topCountryByCreator.get(c.creatorId) ?? c.verifiedAudienceCountry ?? null;
+      c.verifiedAudienceAge =
+        topDemographicByCreator.get(c.creatorId) ?? c.verifiedAudienceAge ?? null;
+    }
+  } catch {
+    // Non-blocking enrichment; rankings continue cleanly without Supabase
+  }
 }

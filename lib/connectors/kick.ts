@@ -2,7 +2,7 @@ import "server-only";
 import type { ConnectorResponse, NormalizedCreator, PlatformCapability } from "./types";
 import { searchCache } from "./cache";
 import { detectCreatorCountry, resolveCountryCode } from "@/lib/country-detector";
-import { detectCreatorLanguage } from "@/lib/creator-metadata";
+import { detectCreatorLanguage, extractContentTypeFormat } from "@/lib/creator-metadata";
 
 export const kickCapabilities: PlatformCapability = {
   platform: "Kick",
@@ -165,6 +165,12 @@ export async function lookupKick(
       reachMetric: "avg_live_viewers",
       country,
       category: categoryName,
+      contentType: extractContentTypeFormat({
+        category: categoryName,
+        title: data.livestream?.session_title || username,
+        bio: data.user?.bio,
+        isLiveStream: isLive,
+      }),
       language,
       businessContact,
       isLiveStream: isLive,

@@ -219,3 +219,54 @@ export function extractYouTubeCategory(
 
   return "Entertainment";
 }
+
+/**
+ * Derives an honest, public content-format label from category, broadcast state, and public channel text.
+ */
+export function extractContentTypeFormat(input: {
+  category?: string | null;
+  title?: string | null;
+  bio?: string | null;
+  isLiveStream?: boolean;
+  hasShorts?: boolean;
+}): string {
+  const cat = input.category?.trim() || "General";
+  const text = `${input.title || ""} ${input.bio || ""}`.toLowerCase();
+
+  if (/\bvtuber\b|\bhololive\b|\bnijisanji\b|\bvspo\b/.test(text)) {
+    return input.isLiveStream ? "VTuber · Live" : "VTuber";
+  }
+  if (/\bpodcast\b|\binterview\b|\btalk show\b/.test(text)) {
+    return input.isLiveStream ? "Podcast · Live" : "Podcast / Talk";
+  }
+  if (/#shorts\b|\bshorts\b|\bclips\b/.test(text)) {
+    return input.hasShorts ? "Shorts & Long-Form" : "Shorts & Clips";
+  }
+  if (input.isLiveStream) {
+    return cat === "Just Chatting" ? "Just Chatting · IRL" : `Live · ${cat}`;
+  }
+  if (cat === "Gaming") return "Gaming Video & Streams";
+  if (cat === "Technology") return "Tech & Reviews";
+  if (cat === "Education") return "Education / Tutorial";
+  if (cat === "Music") return "Music & Audio";
+  if (cat === "Comedy") return "Comedy & Sketches";
+  if (cat === "Finance") return "Finance & Commentary";
+  if (cat === "News & Politics") return "News & Analysis";
+  if (cat === "Lifestyle") return "Vlog & Lifestyle";
+  if (cat === "Sports") return "Sports & Challenges";
+  return `${cat} Video`;
+}
+
+/**
+ * Formats an account creation ISO timestamp as a concise channel vintage label (e.g. "2015 · 11y").
+ * Clearly represents channel account tenure, distinct from private viewer audience age.
+ */
+export function formatChannelAgeLabel(publishedAt?: string | null, referenceNow = new Date()): string | null {
+  if (!publishedAt) return null;
+  const created = new Date(publishedAt);
+  if (Number.isNaN(created.getTime())) return null;
+  const year = created.getUTCFullYear();
+  const ageYears = Math.max(0, Math.floor((referenceNow.getTime() - created.getTime()) / (365.25 * 86400 * 1000)));
+  if (ageYears === 0) return `${year} · <1y`;
+  return `${year} · ${ageYears}y`;
+}

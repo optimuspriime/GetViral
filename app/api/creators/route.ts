@@ -5,11 +5,14 @@ import { getLiveBrowseCreators } from "@/lib/connectors/browse";
 import type { ConnectorStatus, NormalizedCreator } from "@/lib/connectors/types";
 import {
   REGIONAL_DISCOVERY_PROFILES,
+  extractContentTypeFormat,
+  formatChannelAgeLabel,
   resolveCountryToIso,
   resolveLanguageToIso,
 } from "@/lib/creator-metadata";
 import { sanitizePublicSourceLabel } from "@/lib/public-labels";
 import { sanitizePublicErrorMessage } from "@/lib/server-sanitize";
+import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { loadUserAccountData, saveCreatorsToSupabase, syncUserListsToSupabase } from "@/lib/supabase/db-sync";
 import { attachGuestCookie, resolveServerSession } from "@/lib/auth/server-session";
 import {
@@ -24,6 +27,16 @@ function normalizeToWorkspaceCreator(c: NormalizedCreator): Creator {
     id: c.id,
     name: c.name,
     category: c.category || "General",
+    contentType:
+      c.contentType ??
+      extractContentTypeFormat({
+        category: c.category || "General",
+        title: c.name,
+        bio: c.bio,
+        isLiveStream: c.isLiveStream,
+      }),
+    channelCreatedAt: c.channelCreatedAt ?? null,
+    channelAgeLabel: formatChannelAgeLabel(c.channelCreatedAt),
     language: c.language ?? null,
     creatorCountry: c.country,
     creatorCountrySource: c.country ? "Public Channel Profile" : null,
@@ -212,6 +225,47 @@ function buildFilteredCreatorsAndStatuses(
   };
 }
 
+async function attachAuthorizedInsightsFromSupabase(creators: Creator[]): Promise<Creator[]> {
+  if (creators.length === 0) return creators;
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return creators;
+
+  try {
+    const ids = creators.map((c) => c.id).slice(0, 120);
+    const { data, error } = await supabase
+      .from("audience_insights")
+      .select("creator_id, dimension, value, amount, unit, confidence, source, status, collected_at")
+      .in("creator_id", ids)
+      .eq("status", "creator_authorized");
+
+    if (error || !data || data.length === 0) return creators;
+
+    const byCreator = new Map<string, Creator["audienceInsights"]>();
+    for (const row of data) {
+      const list = byCreator.get(row.creator_id) ?? [];
+      list.push({
+        dimension: row.dimension,
+        value: row.value,
+        amount: row.amount !== null ? Number(row.amount) : null,
+        unit: row.unit || "%",
+        collectedAt: row.collected_at,
+        source: sanitizePublicSourceLabel("YouTube", row.source),
+        status: "creator_authorized",
+        confidence: row.confidence !== null ? Number(row.confidence) : 1,
+      });
+      byCreator.set(row.creator_id, list);
+    }
+
+    return creators.map((c) => {
+      const authorized = byCreator.get(c.id);
+      if (!authorized || authorized.length === 0) return c;
+      return { ...c, audienceInsights: authorized };
+    });
+  } catch {
+    return creators;
+  }
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q")?.trim() || "").slice(0, 120);
@@ -281,17 +335,18 @@ export async function GET(request: Request) {
       federated.connectorStatuses,
       { category, country, language, minFollowers, maxFollowers, minLive, maxLive, minViews, maxViews },
     );
+    const enrichedCreators = await attachAuthorizedInsightsFromSupabase(processed.filtered);
 
     // Charge quota ONLY if at least one real provider succeeded and returned results
-    const chargeSearch = processed.succeededProviders.length > 0 && processed.filtered.length > 0;
+    const chargeSearch = processed.succeededProviders.length > 0 && enrichedCreators.length > 0;
     const latestSubscription = chargeSearch
       ? await consumeServerQuota(session)
       : quotaCheck.subscription;
 
     const response = NextResponse.json({
       query: q,
-      total: processed.filtered.length,
-      creators: processed.filtered,
+      total: enrichedCreators.length,
+      creators: enrichedCreators,
       connectorStatuses: processed.finalStatuses,
       succeededProviders: processed.succeededProviders,
       failedProviders: processed.failedProviders,
@@ -325,11 +380,12 @@ export async function GET(request: Request) {
       browseData.connectorStatuses,
       { category, country, language, minFollowers, maxFollowers, minLive, maxLive, minViews, maxViews },
     );
+    const enrichedBrowseCreators = await attachAuthorizedInsightsFromSupabase(processed.filtered);
 
     const browseRes = NextResponse.json({
       query: "",
-      total: processed.filtered.length,
-      creators: processed.filtered,
+      total: enrichedBrowseCreators.length,
+      creators: enrichedBrowseCreators,
       connectorStatuses: processed.finalStatuses,
       succeededProviders: processed.succeededProviders,
       failedProviders: processed.failedProviders,

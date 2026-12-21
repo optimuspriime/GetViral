@@ -14,8 +14,10 @@ import {
   Globe,
   Info,
   Lock,
+  Mail,
   Radio,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Trophy,
 } from "lucide-react";
@@ -25,10 +27,17 @@ import { CompactMetric } from "@/components/compact-metric";
 import { useProspects } from "@/components/data-provider";
 import { getCountryFlag } from "@/lib/country-detector";
 import { formatCompactNumber, formatExactNumber } from "@/lib/format";
+import { scalePercentBar } from "@/lib/metrics";
 import type { Creator, Platform } from "@/lib/model";
 import { platformColors } from "@/lib/platforms";
 
 type RankingsTab = "live" | "channels" | "categories" | "platforms";
+
+interface VerifiedAudienceSlice {
+  label: string;
+  sharePercent: number;
+  source: string;
+}
 
 interface LiveBroadcastEntry {
   rank: number;
@@ -42,8 +51,13 @@ interface LiveBroadcastEntry {
   avatarUrl: string | null;
   title: string;
   category: string;
+  contentType?: string | null;
   country: string | null;
   language: string | null;
+  channelAgeLabel?: string | null;
+  verifiedAudienceCountry?: VerifiedAudienceSlice | null;
+  verifiedAudienceAge?: VerifiedAudienceSlice | null;
+  businessEmail?: string | null;
   isLive: boolean;
   concurrentViewers: number;
   peakViewers: number;
@@ -68,8 +82,13 @@ interface RankedChannelEntry {
   profileUrl: string;
   avatarUrl: string | null;
   category: string;
+  contentType?: string | null;
   country: string | null;
   language: string | null;
+  channelAgeLabel?: string | null;
+  verifiedAudienceCountry?: VerifiedAudienceSlice | null;
+  verifiedAudienceAge?: VerifiedAudienceSlice | null;
+  businessEmail?: string | null;
   isLive: boolean;
   concurrentViewers: number | null;
   followers: number | null;
@@ -155,6 +174,7 @@ export default function RankingsHubPage() {
   const [platformFilter, setPlatformFilter] = useState<string>("All platforms");
   const [categoryFilter, setCategoryFilter] = useState<string>("All categories");
   const [sortBy, setSortBy] = useState<string>("viewers");
+  const [denseMode, setDenseMode] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
   const [polling, setPolling] = useState<boolean>(false);
   const [data, setData] = useState<RankingsPayload | null>(null);
@@ -258,7 +278,7 @@ export default function RankingsHubPage() {
     ro.observe(wrap);
     if (table) ro.observe(table);
     return () => ro.disconnect();
-  }, [updateScrollMetrics, activeTab, data]);
+  }, [updateScrollMetrics, activeTab, data, denseMode]);
 
   function handleTopScroll() {
     const top = topScrollRef.current;
@@ -295,6 +315,11 @@ export default function RankingsHubPage() {
     category: string;
     country: string | null;
     language: string | null;
+    contentType?: string | null;
+    channelAgeLabel?: string | null;
+    verifiedAudienceCountry?: VerifiedAudienceSlice | null;
+    verifiedAudienceAge?: VerifiedAudienceSlice | null;
+    businessEmail?: string | null;
     followers: number | null;
     reach: number | null;
     reachMetric: "avg_live_viewers" | "avg_video_views";
@@ -303,17 +328,51 @@ export default function RankingsHubPage() {
     isLive: boolean;
   }) {
     try {
+      const transientInsights: Creator["audienceInsights"] = [];
+      if (item.verifiedAudienceCountry) {
+        transientInsights.push({
+          dimension: "country",
+          value: item.verifiedAudienceCountry.label,
+          amount: item.verifiedAudienceCountry.sharePercent,
+          unit: "%",
+          collectedAt: item.fetchedAt,
+          source: item.verifiedAudienceCountry.source,
+          status: "creator_authorized",
+          confidence: 1,
+        });
+      }
+      if (item.verifiedAudienceAge) {
+        transientInsights.push({
+          dimension: "demographic",
+          value: item.verifiedAudienceAge.label,
+          amount: item.verifiedAudienceAge.sharePercent,
+          unit: "%",
+          collectedAt: item.fetchedAt,
+          source: item.verifiedAudienceAge.source,
+          status: "creator_authorized",
+          confidence: 1,
+        });
+      }
+
       const transientRecord: Creator = {
         id: item.creatorId,
         name: item.name,
         category: item.category || "General",
+        contentType: item.contentType ?? null,
+        channelAgeLabel: item.channelAgeLabel ?? null,
         language: item.language,
         creatorCountry: item.country,
         creatorCountrySource: item.country ? "Public Channel Profile" : null,
         bio: `${item.name} (${item.handle}) on ${item.platform}`,
         avatar: item.avatarUrl || "",
-        businessContact: null,
-        audienceInsights: [],
+        businessContact: item.businessEmail
+          ? {
+              email: item.businessEmail,
+              sourceUrl: item.profileUrl,
+              lastChecked: item.fetchedAt,
+            }
+          : null,
+        audienceInsights: transientInsights,
         accounts: [
           {
             id: item.accountId,
@@ -411,6 +470,20 @@ export default function RankingsHubPage() {
   }, [data]);
 
   const showTable = activeTab === "live" || activeTab === "channels";
+
+  const maxLiveCcv = useMemo(
+    () => Math.max(1, ...(data?.liveStreams ?? []).map((s) => s.concurrentViewers || 0)),
+    [data],
+  );
+  const maxChannelFollowers = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...(data?.liveStreams ?? []).map((s) => s.subscribers ?? 0),
+        ...(data?.topChannels ?? []).map((c) => c.followers ?? 0),
+      ),
+    [data],
+  );
 
   return (
     <div className="rankings-hub-page">
@@ -593,6 +666,25 @@ export default function RankingsHubPage() {
                 <option value="reach">Sort: Reach Metric</option>
               </select>
             )}
+
+            {showTable && (
+              <div className="density-toggle-pill" role="group" aria-label="Table density">
+                <button
+                  type="button"
+                  className={denseMode ? "active" : ""}
+                  onClick={() => setDenseMode(true)}
+                >
+                  Dense Enterprise
+                </button>
+                <button
+                  type="button"
+                  className={!denseMode ? "active" : ""}
+                  onClick={() => setDenseMode(false)}
+                >
+                  Standard
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -636,6 +728,11 @@ export default function RankingsHubPage() {
                         category: stream.category,
                         country: stream.country,
                         language: stream.language,
+                        contentType: stream.contentType,
+                        channelAgeLabel: stream.channelAgeLabel,
+                        verifiedAudienceCountry: stream.verifiedAudienceCountry,
+                        verifiedAudienceAge: stream.verifiedAudienceAge,
+                        businessEmail: stream.businessEmail,
                         followers: stream.subscribers,
                         reach: stream.concurrentViewers,
                         reachMetric: "avg_live_viewers",
@@ -664,7 +761,15 @@ export default function RankingsHubPage() {
                       </div>
                       <div className="rankings-podium-meta">
                         <strong>{stream.name}</strong>
-                        <small>{stream.category}</small>
+                        <small>
+                          {stream.contentType &&
+                          stream.contentType.toLowerCase().includes(stream.category.toLowerCase())
+                            ? stream.contentType
+                            : stream.contentType
+                              ? `${stream.category} · ${stream.contentType}`
+                              : stream.category}
+                          {stream.channelAgeLabel ? ` · ${stream.channelAgeLabel}` : ""}
+                        </small>
                       </div>
                     </div>
                     <p className="rankings-podium-title">{stream.title}</p>
@@ -738,17 +843,24 @@ export default function RankingsHubPage() {
                 )}
 
                 <div ref={tableWrapRef} className="table-wrap" onScroll={handleBottomScroll}>
-                  <table ref={tableElRef} className="data-table discovery-table rankings-table">
+                  <table
+                    ref={tableElRef}
+                    className={`data-table discovery-table rankings-table ${denseMode ? "enterprise-dense" : ""}`}
+                  >
                     <thead>
                       <tr>
                         <th>Rank &amp; Creator</th>
                         <th>Platform</th>
+                        <th>Content Type</th>
                         <th>Category / Game</th>
-                        <th>{activeTab === "live" ? "Stream Title & Uptime" : "Country / Language"}</th>
+                        <th>{activeTab === "live" ? "Broadcast & Origin" : "Origin & Language"}</th>
+                        <th>Channel Age</th>
+                        <th>Audience Geo</th>
+                        <th>Audience Age</th>
                         <th>Live CCV</th>
-                        <th>Subscribers / Followers</th>
-                        <th>Hours Watched (Polled)</th>
-                        <th>Inspect</th>
+                        <th>Followers / Subs</th>
+                        <th>{activeTab === "live" ? "Peak & Hours Watched" : "Hours Watched / Reach"}</th>
+                        <th>Contact &amp; Profile</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -769,6 +881,11 @@ export default function RankingsHubPage() {
                                   category: stream.category,
                                   country: stream.country,
                                   language: stream.language,
+                                  contentType: stream.contentType,
+                                  channelAgeLabel: stream.channelAgeLabel,
+                                  verifiedAudienceCountry: stream.verifiedAudienceCountry,
+                                  verifiedAudienceAge: stream.verifiedAudienceAge,
+                                  businessEmail: stream.businessEmail,
                                   followers: stream.subscribers,
                                   reach: stream.concurrentViewers,
                                   reachMetric: "avg_live_viewers",
@@ -810,38 +927,137 @@ export default function RankingsHubPage() {
                                 </span>
                               </td>
                               <td>
+                                <span className="enterprise-content-pill">
+                                  {stream.contentType ?? "Live Stream"}
+                                </span>
+                              </td>
+                              <td>
                                 <span className="meta-tag">{stream.category}</span>
                               </td>
                               <td className="rankings-title-cell">
                                 <strong>{stream.title}</strong>
-                                <small>{formatAirtime(stream.airtimeMinutes)}</small>
+                                <small>
+                                  {getCountryFlag(stream.country)} {stream.country ?? "Global"}
+                                  {stream.language ? ` · ${stream.language}` : ""} ·{" "}
+                                  {formatAirtime(stream.airtimeMinutes)}
+                                </small>
                               </td>
                               <td className="tabular-nums">
-                                <span className="rankings-live-inline">
-                                  <i /> <CompactMetric value={stream.concurrentViewers} suffix="live viewers" />
-                                </span>
+                                {stream.channelAgeLabel ? (
+                                  <span className="enterprise-age-text">{stream.channelAgeLabel}</span>
+                                ) : (
+                                  <span className="muted">—</span>
+                                )}
+                              </td>
+                              <td>
+                                {stream.verifiedAudienceCountry ? (
+                                  <span
+                                    className="enterprise-verified-pill"
+                                    title={`Authorized: ${stream.verifiedAudienceCountry.source}`}
+                                  >
+                                    <ShieldCheck size={11} />
+                                    {getCountryFlag(stream.verifiedAudienceCountry.label)}{" "}
+                                    {stream.verifiedAudienceCountry.label} ·{" "}
+                                    {stream.verifiedAudienceCountry.sharePercent}%
+                                  </span>
+                                ) : (
+                                  <div className="enterprise-oauth-stack">
+                                    <span>
+                                      {getCountryFlag(stream.country)} {stream.country ?? "Global"} origin
+                                    </span>
+                                    <span
+                                      className="enterprise-oauth-pill"
+                                      title="Exact viewer country splits require creator YouTube Analytics OAuth"
+                                    >
+                                      <Lock size={9} /> OAuth Req
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                {stream.verifiedAudienceAge ? (
+                                  <span
+                                    className="enterprise-verified-pill"
+                                    title={`Authorized: ${stream.verifiedAudienceAge.source}`}
+                                  >
+                                    <ShieldCheck size={11} />
+                                    {stream.verifiedAudienceAge.label} ·{" "}
+                                    {stream.verifiedAudienceAge.sharePercent}%
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="enterprise-oauth-pill"
+                                    title="Viewer age and gender demographics require creator OAuth"
+                                  >
+                                    <Lock size={9} /> OAuth Req
+                                  </span>
+                                )}
+                              </td>
+                              <td className="tabular-nums">
+                                <div className="enterprise-metric-stack">
+                                  <span className="rankings-live-inline">
+                                    <i /> <CompactMetric value={stream.concurrentViewers} suffix="live viewers" />
+                                  </span>
+                                  <div className="enterprise-cell-bar-wrap" aria-hidden="true">
+                                    <div
+                                      className="enterprise-cell-bar-fill is-coral"
+                                      style={{
+                                        width: `${scalePercentBar(stream.concurrentViewers, maxLiveCcv)}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
                               </td>
                               <td className="tabular-nums">
                                 {stream.subscribers !== null ? (
-                                  <CompactMetric value={stream.subscribers} suffix="subscribers" />
+                                  <div className="enterprise-metric-stack">
+                                    <CompactMetric value={stream.subscribers} suffix="subscribers" />
+                                    <div className="enterprise-cell-bar-wrap" aria-hidden="true">
+                                      <div
+                                        className="enterprise-cell-bar-fill"
+                                        style={{
+                                          width: `${scalePercentBar(stream.subscribers, maxChannelFollowers)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
                                 ) : (
                                   <span className="muted">—</span>
                                 )}
                               </td>
                               <td className="tabular-nums">
                                 {stream.recordedHoursWatched !== null ? (
-                                  <span>
-                                    <strong>{formatCompactNumber(stream.recordedHoursWatched)}</strong> HW
-                                    <small className="muted"> ({stream.sampleCount} polls)</small>
-                                  </span>
+                                  <div className="enterprise-metric-stack">
+                                    <span>
+                                      <strong>{formatCompactNumber(stream.recordedHoursWatched)}</strong> HW
+                                    </span>
+                                    <small className="muted">
+                                      Peak {formatCompactNumber(stream.peakViewers)} · {stream.sampleCount}p
+                                    </small>
+                                  </div>
                                 ) : (
-                                  <span className="muted">1 checkpoint</span>
+                                  <div className="enterprise-metric-stack">
+                                    <span>Peak {formatCompactNumber(stream.peakViewers)}</span>
+                                    <small className="muted">1 checkpoint</small>
+                                  </div>
                                 )}
                               </td>
                               <td>
-                                <span className="button button-secondary button-sm">
-                                  Profile <ArrowUpRight size={12} />
-                                </span>
+                                <div className="enterprise-action-cell">
+                                  {stream.businessEmail && (
+                                    <a
+                                      href={`mailto:${stream.businessEmail}`}
+                                      className="enterprise-mail-pill"
+                                      title={`Public contact: ${stream.businessEmail}`}
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <Mail size={10} /> Email
+                                    </a>
+                                  )}
+                                  <span className="button button-secondary button-sm">
+                                    Profile <ArrowUpRight size={12} />
+                                  </span>
+                                </div>
                               </td>
                             </tr>
                           ))
@@ -883,6 +1099,11 @@ export default function RankingsHubPage() {
                                 </span>
                               </td>
                               <td>
+                                <span className="enterprise-content-pill">
+                                  {ch.contentType ?? "Channel"}
+                                </span>
+                              </td>
+                              <td>
                                 <span className="meta-tag">{ch.category}</span>
                               </td>
                               <td>
@@ -894,17 +1115,88 @@ export default function RankingsHubPage() {
                                 )}
                               </td>
                               <td className="tabular-nums">
-                                {ch.isLive && ch.concurrentViewers !== null ? (
-                                  <span className="rankings-live-inline">
-                                    <i /> <CompactMetric value={ch.concurrentViewers} suffix="live viewers" />
+                                {ch.channelAgeLabel ? (
+                                  <span className="enterprise-age-text">{ch.channelAgeLabel}</span>
+                                ) : (
+                                  <span className="muted">—</span>
+                                )}
+                              </td>
+                              <td>
+                                {ch.verifiedAudienceCountry ? (
+                                  <span
+                                    className="enterprise-verified-pill"
+                                    title={`Authorized: ${ch.verifiedAudienceCountry.source}`}
+                                  >
+                                    <ShieldCheck size={11} />
+                                    {getCountryFlag(ch.verifiedAudienceCountry.label)}{" "}
+                                    {ch.verifiedAudienceCountry.label} ·{" "}
+                                    {ch.verifiedAudienceCountry.sharePercent}%
                                   </span>
+                                ) : (
+                                  <div className="enterprise-oauth-stack">
+                                    <span>
+                                      {getCountryFlag(ch.country)} {ch.country ?? "Global"} origin
+                                    </span>
+                                    <span
+                                      className="enterprise-oauth-pill"
+                                      title="Exact viewer country splits require creator YouTube Analytics OAuth"
+                                    >
+                                      <Lock size={9} /> OAuth Req
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                {ch.verifiedAudienceAge ? (
+                                  <span
+                                    className="enterprise-verified-pill"
+                                    title={`Authorized: ${ch.verifiedAudienceAge.source}`}
+                                  >
+                                    <ShieldCheck size={11} />
+                                    {ch.verifiedAudienceAge.label} ·{" "}
+                                    {ch.verifiedAudienceAge.sharePercent}%
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="enterprise-oauth-pill"
+                                    title="Viewer age and gender demographics require creator OAuth"
+                                  >
+                                    <Lock size={9} /> OAuth Req
+                                  </span>
+                                )}
+                              </td>
+                              <td className="tabular-nums">
+                                {ch.isLive && ch.concurrentViewers !== null ? (
+                                  <div className="enterprise-metric-stack">
+                                    <span className="rankings-live-inline">
+                                      <i /> <CompactMetric value={ch.concurrentViewers} suffix="live viewers" />
+                                    </span>
+                                    <div className="enterprise-cell-bar-wrap" aria-hidden="true">
+                                      <div
+                                        className="enterprise-cell-bar-fill is-coral"
+                                        style={{
+                                          width: `${scalePercentBar(ch.concurrentViewers, maxLiveCcv)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
                                 ) : (
                                   <span className="muted">Offline</span>
                                 )}
                               </td>
                               <td className="tabular-nums">
                                 {ch.followers !== null ? (
-                                  <CompactMetric value={ch.followers} suffix="followers" />
+                                  <div className="enterprise-metric-stack">
+                                    <CompactMetric value={ch.followers} suffix="followers" />
+                                    <div className="enterprise-cell-bar-wrap" aria-hidden="true">
+                                      <div
+                                        className="enterprise-cell-bar-fill"
+                                        style={{
+                                          width: `${scalePercentBar(ch.followers, maxChannelFollowers)}%`,
+                                        }}
+                                      />
+                                    </div>
+                                  </div>
                                 ) : (
                                   <span className="muted">Unavailable</span>
                                 )}
@@ -923,9 +1215,21 @@ export default function RankingsHubPage() {
                                 )}
                               </td>
                               <td>
-                                <span className="button button-secondary button-sm">
-                                  Profile <ArrowUpRight size={12} />
-                                </span>
+                                <div className="enterprise-action-cell">
+                                  {ch.businessEmail && (
+                                    <a
+                                      href={`mailto:${ch.businessEmail}`}
+                                      className="enterprise-mail-pill"
+                                      title={`Public contact: ${ch.businessEmail}`}
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <Mail size={10} /> Email
+                                    </a>
+                                  )}
+                                  <span className="button button-secondary button-sm">
+                                    Profile <ArrowUpRight size={12} />
+                                  </span>
+                                </div>
                               </td>
                             </tr>
                           ))}

@@ -870,6 +870,27 @@ export default function CreatorProfilePage() {
               value={`${getCountryFlag(creator.creatorCountry)} ${creator.creatorCountry ?? "Global"}`}
               source={creator.creatorCountrySource ?? "Platform Channel Profile"}
             />
+            <Detail
+              label="Content Format"
+              value={
+                creator.contentType ??
+                (creator.accounts.some((a) =>
+                  a.snapshots.some((s) => s.metricName === "avg_live_viewers"),
+                )
+                  ? "Live Stream & VOD"
+                  : "Creator Channel")
+              }
+              source="Channel Profile & Content Mix"
+            />
+            <Detail
+              label="Channel Age / Tenure"
+              value={creator.channelAgeLabel ?? "Unavailable"}
+              source={
+                creator.channelCreatedAt
+                  ? `Launched ${new Date(creator.channelCreatedAt).getFullYear()} · Channel Metadata`
+                  : "Channel Registration Metadata"
+              }
+            />
 
             {(() => {
               const displayedInsights =
@@ -877,35 +898,81 @@ export default function CreatorProfilePage() {
                   ? authorizedAnalytics.audienceInsights
                   : creator.audienceInsights;
               const isYouTubeCreator = creator.accounts.some((a) => a.platform === "YouTube");
-
-              if (displayedInsights.length > 0) {
-                return displayedInsights.map((insight) => (
-                  <Detail
-                    key={`${insight.dimension}:${insight.value}`}
-                    label={`Audience · ${insight.value}${
-                      insight.status === "estimated" ? " (Estimated)" : ""
-                    }`}
-                    value={`${insight.amount ?? 0}${insight.unit} audience share`}
-                    source={`${insight.source} · ${formatDateTime(insight.collectedAt)}`}
-                  />
-                ));
-              }
+              const countryInsights = displayedInsights.filter((i) => i.dimension === "country");
+              const demographicInsights = displayedInsights.filter(
+                (i) => i.dimension === "demographic",
+              );
+              const otherInsights = displayedInsights.filter(
+                (i) => i.dimension !== "country" && i.dimension !== "demographic",
+              );
 
               return (
-                <Detail
-                  label="Audience Geography"
-                  value={
-                    <span className="creator-oauth-prompt">
-                      <span>Unavailable (Creator OAuth required)</span>
-                      {isYouTubeCreator && (
-                        <Link href="/analytics" className="creator-oauth-link">
-                          Own this channel? Connect in Creator Analytics Studio
-                        </Link>
-                      )}
-                    </span>
-                  }
-                  source="Private creator analytics not authorized"
-                />
+                <>
+                  {countryInsights.length > 0 ? (
+                    countryInsights.map((insight) => (
+                      <Detail
+                        key={`${insight.dimension}:${insight.value}`}
+                        label={`Audience Geo · ${insight.value}${
+                          insight.status === "estimated" ? " (Estimated)" : ""
+                        }`}
+                        value={`${insight.amount ?? 0}${insight.unit} audience share`}
+                        source={`${insight.source} · ${formatDateTime(insight.collectedAt)}`}
+                      />
+                    ))
+                  ) : (
+                    <Detail
+                      label="Audience Geography"
+                      value={
+                        <span className="creator-oauth-prompt">
+                          <span>Unavailable (Creator OAuth required)</span>
+                          {isYouTubeCreator && (
+                            <Link href="/analytics" className="creator-oauth-link">
+                              Own this channel? Connect in Creator Analytics Studio
+                            </Link>
+                          )}
+                        </span>
+                      }
+                      source="Private viewer country analytics require creator OAuth"
+                    />
+                  )}
+
+                  {demographicInsights.length > 0 ? (
+                    demographicInsights.map((insight) => (
+                      <Detail
+                        key={`${insight.dimension}:${insight.value}`}
+                        label={`Audience Age / Gender · ${insight.value}${
+                          insight.status === "estimated" ? " (Estimated)" : ""
+                        }`}
+                        value={`${insight.amount ?? 0}${insight.unit} viewer share`}
+                        source={`${insight.source} · ${formatDateTime(insight.collectedAt)}`}
+                      />
+                    ))
+                  ) : (
+                    <Detail
+                      label="Audience Age & Gender"
+                      value={
+                        <span className="creator-oauth-prompt">
+                          <span>Unavailable (Creator OAuth required)</span>
+                          {isYouTubeCreator && (
+                            <Link href="/analytics" className="creator-oauth-link">
+                              Own this channel? Connect in Creator Analytics Studio
+                            </Link>
+                          )}
+                        </span>
+                      }
+                      source="Private viewer age and gender breakdown requires creator OAuth"
+                    />
+                  )}
+
+                  {otherInsights.map((insight) => (
+                    <Detail
+                      key={`${insight.dimension}:${insight.value}`}
+                      label={`Audience · ${insight.value}`}
+                      value={`${insight.amount ?? 0}${insight.unit} share`}
+                      source={`${insight.source} · ${formatDateTime(insight.collectedAt)}`}
+                    />
+                  ))}
+                </>
               );
             })()}
 

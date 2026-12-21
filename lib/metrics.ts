@@ -86,3 +86,44 @@ export function relativeDate(value: string | null): string {
 export function rangeStart(days: number) {
   return Date.now() - days * 86_400_000;
 }
+
+export function getVerifiedAudienceSlices(
+  insights: Creator["audienceInsights"] | undefined,
+) {
+  const authorized = (insights ?? []).filter(
+    (item) => item.status === "creator_authorized",
+  );
+  const topCountry = authorized
+    .filter((item) => item.dimension === "country" && item.amount !== null)
+    .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))[0];
+  const topDemographic = authorized
+    .filter((item) => item.dimension === "demographic" && item.amount !== null)
+    .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))[0];
+
+  return {
+    topCountry: topCountry
+      ? {
+          label: topCountry.value,
+          sharePercent: Math.round((topCountry.amount ?? 0) * 10) / 10,
+          source: topCountry.source,
+        }
+      : null,
+    topDemographic: topDemographic
+      ? {
+          label: topDemographic.value,
+          sharePercent: Math.round((topDemographic.amount ?? 0) * 10) / 10,
+          source: topDemographic.source,
+        }
+      : null,
+  };
+}
+
+export function scalePercentBar(
+  value: number | null | undefined,
+  maxValue: number,
+): number {
+  if (value === null || value === undefined || value <= 0 || maxValue <= 0) {
+    return 0;
+  }
+  return Math.max(4, Math.min(100, Math.round((value / maxValue) * 100)));
+}

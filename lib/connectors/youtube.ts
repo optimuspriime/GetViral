@@ -2,7 +2,11 @@ import "server-only";
 import type { ConnectorResponse, NormalizedCreator, PlatformCapability } from "./types";
 import { searchCache } from "./cache";
 import { detectCreatorCountry, resolveCountryCode } from "@/lib/country-detector";
-import { detectCreatorLanguage, extractYouTubeCategory } from "@/lib/creator-metadata";
+import {
+  detectCreatorLanguage,
+  extractContentTypeFormat,
+  extractYouTubeCategory,
+} from "@/lib/creator-metadata";
 
 export const youtubeCapabilities: PlatformCapability = {
   platform: "YouTube",
@@ -94,6 +98,7 @@ export async function searchYouTube(
           customUrl?: string;
           description: string;
           country?: string;
+          publishedAt?: string;
           defaultLanguage?: string;
           defaultAudioLanguage?: string;
           thumbnails?: { default?: { url: string }; high?: { url: string } };
@@ -295,6 +300,11 @@ export async function searchYouTube(
         ch.snippet.title,
         ch.snippet.description,
       );
+      const resolvedContentType = extractContentTypeFormat({
+        category: resolvedCategory,
+        title: ch.snippet.title,
+        bio: ch.snippet.description,
+      });
 
       // Check if description has public business email
       const emailMatch = ch.snippet.description.match(
@@ -321,6 +331,8 @@ export async function searchYouTube(
         reachMetric: "avg_views",
         country: resolvedCountry,
         category: resolvedCategory,
+        contentType: resolvedContentType,
+        channelCreatedAt: ch.snippet.publishedAt ?? null,
         language: resolvedLanguage,
         businessContact,
         source: "YouTube Data API v3",

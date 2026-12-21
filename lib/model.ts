@@ -56,6 +56,9 @@ export interface Creator {
   id: string;
   name: string;
   category: string | null;
+  contentType?: string | null;
+  channelCreatedAt?: string | null;
+  channelAgeLabel?: string | null;
   language: string | null;
   creatorCountry: string | null;
   creatorCountrySource: string | null;

@@ -4,13 +4,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bookmark, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, UserPlus, UserRoundSearch, X,
-  Check, Sparkles, RefreshCw, Zap, Info, AlertCircle, Lock
+  Check, Sparkles, RefreshCw, Zap, Info, AlertCircle, Lock, ShieldCheck
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useProspects } from "@/components/data-provider";
 import { platformColors } from "@/lib/platforms";
 import type { Creator, Platform, PlatformAccount } from "@/lib/model";
-import { currentFollowers, currentReach, latestMetric, reachMetricName } from "@/lib/metrics";
+import {
+  currentFollowers,
+  currentReach,
+  getVerifiedAudienceSlices,
+  latestMetric,
+  reachMetricName,
+  scalePercentBar,
+} from "@/lib/metrics";
+import { formatChannelAgeLabel } from "@/lib/creator-metadata";
 import { COMMON_COUNTRIES, detectCreatorCountry, getCountryFlag } from "@/lib/country-detector";
 import { sanitizePublicSourceLabel } from "@/lib/public-labels";
 import { useDialogAccessibility } from "@/lib/use-dialog-accessibility";
@@ -270,6 +278,7 @@ export default function DiscoverPage() {
   const requestSeqRef = useRef(0);
   const didMountRef = useRef(false);
   const skipNextPageResetRef = useRef(false);
+  const [denseMode, setDenseMode] = useState(true);
   const topScrollRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const tableElRef = useRef<HTMLTableElement>(null);
@@ -816,6 +825,24 @@ export default function DiscoverPage() {
     return results.slice(start, start + pageSize);
   }, [results, currentPage, pageSize]);
 
+  const maxFollowersInPage = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...paginatedResults.map(({ account }) => currentFollowers(account) ?? 0),
+      ),
+    [paginatedResults],
+  );
+
+  const maxReachInPage = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...paginatedResults.map(({ account }) => currentReach(account) ?? 0),
+      ),
+    [paginatedResults],
+  );
+
   const updateTableScrollMetrics = useCallback(() => {
     const wrap = tableWrapRef.current;
     if (!wrap) return;
@@ -852,7 +879,7 @@ export default function DiscoverPage() {
     ro.observe(wrap);
     if (table) ro.observe(table);
     return () => ro.disconnect();
-  }, [updateTableScrollMetrics, paginatedResults.length, isSearching]);
+  }, [updateTableScrollMetrics, paginatedResults.length, isSearching, denseMode]);
 
   function handleTopScroll() {
     const top = topScrollRef.current;
@@ -1756,6 +1783,22 @@ export default function DiscoverPage() {
               >
                 <RefreshCw size={13} className={isSyncing ? "spin-icon" : ""} />
               </button>
+              <div className="density-toggle-pill" role="group" aria-label="Table density">
+                <button
+                  type="button"
+                  className={denseMode ? "active" : ""}
+                  onClick={() => setDenseMode(true)}
+                >
+                  Dense Enterprise
+                </button>
+                <button
+                  type="button"
+                  className={!denseMode ? "active" : ""}
+                  onClick={() => setDenseMode(false)}
+                >
+                  Standard
+                </button>
+              </div>
               <label className="sort-label">Sort by</label>
               <select
                 className="sort-select"
@@ -1841,13 +1884,20 @@ export default function DiscoverPage() {
                     className="table-wrap"
                     onScroll={handleBottomScroll}
                   >
-                    <table ref={tableElRef} className="data-table discovery-table">
+                    <table
+                      ref={tableElRef}
+                      className={`data-table discovery-table ${denseMode ? "enterprise-dense" : ""}`}
+                    >
                       <thead>
                         <tr>
                           <th>Creator</th>
                           <th>Platform</th>
+                          <th>Content Type</th>
                           <th>Category</th>
-                          <th>Country</th>
+                          <th>Country / Lang</th>
+                          <th>Channel Age</th>
+                          <th>Audience Geo (OAuth)</th>
+                          <th>Audience Age (OAuth)</th>
                           <th>Followers / Subs</th>
                           <th>Reach Metric</th>
                           <th>Source & Retrieved</th>
@@ -1872,6 +1922,16 @@ export default function DiscoverPage() {
                           const isRefreshing = refreshingCreatorId === creator.id;
                           const collectedAt =
                             reachSnapshot?.collectedAt || account.snapshots[0]?.collectedAt || null;
+                          const contentTypeLabel =
+                            creator.contentType ??
+                            (reachMetric === "avg_live_viewers" ? "Live Stream" : "Creator Channel");
+                          const channelAge =
+                            creator.channelAgeLabel ??
+                            formatChannelAgeLabel(creator.channelCreatedAt) ??
+                            null;
+                          const { topCountry, topDemographic } = getVerifiedAudienceSlices(
+                            creator.audienceInsights,
+                          );
 
                           return (
                             <tr
@@ -1914,48 +1974,120 @@ export default function DiscoverPage() {
                                 </span>
                               </td>
                               <td>
+                                <span className="enterprise-content-pill">{contentTypeLabel}</span>
+                              </td>
+                              <td>
                                 <span className="creator-name">{creator.category ?? "General"}</span>
                               </td>
                               <td>
                                 <span>
                                   {getCountryFlag(creator.creatorCountry)} {creator.creatorCountry ?? "Global"}
                                 </span>
+                                {creator.language && (
+                                  <div className="freshness-meta">{creator.language}</div>
+                                )}
+                              </td>
+                              <td className="tabular-nums">
+                                {channelAge ? (
+                                  <span className="enterprise-age-text">{channelAge}</span>
+                                ) : (
+                                  <span className="muted">—</span>
+                                )}
+                              </td>
+                              <td>
+                                {topCountry ? (
+                                  <span
+                                    className="enterprise-verified-pill"
+                                    title={`Creator-authorized analytics (${topCountry.source})`}
+                                  >
+                                    <ShieldCheck size={11} />
+                                    {getCountryFlag(topCountry.label)} {topCountry.label} ·{" "}
+                                    {topCountry.sharePercent}%
+                                  </span>
+                                ) : (
+                                  <div className="enterprise-oauth-stack">
+                                    <span>
+                                      {getCountryFlag(creator.creatorCountry)}{" "}
+                                      {creator.creatorCountry ?? "Global"} origin
+                                    </span>
+                                    <span
+                                      className="enterprise-oauth-pill"
+                                      title="Private viewer geography percentages require creator OAuth"
+                                    >
+                                      <Lock size={9} /> OAuth Req
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                {topDemographic ? (
+                                  <span
+                                    className="enterprise-verified-pill"
+                                    title={`Creator-authorized demographics (${topDemographic.source})`}
+                                  >
+                                    <ShieldCheck size={11} />
+                                    {topDemographic.label} · {topDemographic.sharePercent}%
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="enterprise-oauth-pill"
+                                    title="Viewer age and gender breakdown requires creator OAuth"
+                                  >
+                                    <Lock size={9} /> OAuth Req
+                                  </span>
+                                )}
                               </td>
                               <td className="tabular-nums">
                                 {followers === null ? (
                                   unavailable()
                                 ) : (
-                                  <>
+                                  <div className="enterprise-metric-stack">
                                     <strong>
                                       <CompactMetric
                                         value={followers}
                                         suffix={account.platform === "YouTube" ? "subscribers" : "followers"}
                                       />
                                     </strong>
+                                    <div className="enterprise-cell-bar-wrap" aria-hidden="true">
+                                      <div
+                                        className="enterprise-cell-bar-fill"
+                                        style={{
+                                          width: `${scalePercentBar(followers, maxFollowersInPage)}%`,
+                                        }}
+                                      />
+                                    </div>
                                     <span className="creator-handle">
                                       {account.platform === "YouTube" ? "subscribers" : "followers"}
                                     </span>
-                                  </>
+                                  </div>
                                 )}
                               </td>
                               <td className="tabular-nums">
                                 {reach === null ? (
                                   unavailable()
                                 ) : (
-                                  <>
+                                  <div className="enterprise-metric-stack">
                                     <strong>
                                       <CompactMetric
                                         value={reach}
                                         suffix={reachLabel.toLowerCase()}
                                       />
                                     </strong>
+                                    <div className="enterprise-cell-bar-wrap" aria-hidden="true">
+                                      <div
+                                        className="enterprise-cell-bar-fill is-coral"
+                                        style={{
+                                          width: `${scalePercentBar(reach, maxReachInPage)}%`,
+                                        }}
+                                      />
+                                    </div>
                                     <span className="creator-handle">
                                       {reachLabel} ·{" "}
                                       {liveSearchResults !== null
                                         ? (reachSnapshot?.periodLabel ?? "Live snapshot")
                                         : `Saved (${formatCollectedTimestamp(reachSnapshot?.collectedAt)})`}
                                     </span>
-                                  </>
+                                  </div>
                                 )}
                               </td>
                               <td>
@@ -2143,12 +2275,18 @@ export default function DiscoverPage() {
                             />
                             {account.platform}
                           </span>
+                          <span className="enterprise-content-pill">
+                            {creator.contentType ??
+                              (reachMetric === "avg_live_viewers" ? "Live Stream" : "Channel")}
+                          </span>
                           <span className="category-pill" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(80,140,80,0.1)", color: "#1d472b" }}>
                             {creator.category ?? "General"}
                           </span>
-                          <span className="activity-pill" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: account.activity === "Live Now" ? "rgba(239,68,68,0.15)" : "rgba(80,140,80,0.08)", color: account.activity === "Live Now" ? "#b91c1c" : "#285d38", fontWeight: 600 }}>
-                            {account.activity ?? "Active"}
-                          </span>
+                          {(creator.channelAgeLabel || creator.channelCreatedAt) && (
+                            <span className="activity-pill" style={{ fontSize: 10, padding: "2px 6px", borderRadius: 4, background: "rgba(80,140,80,0.08)", color: "#285d38", fontWeight: 600 }}>
+                              {creator.channelAgeLabel ?? formatChannelAgeLabel(creator.channelCreatedAt)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="mobile-card-metrics-grid">
@@ -2183,6 +2321,31 @@ export default function DiscoverPage() {
                               )}
                             </strong>
                           </div>
+                          {(() => {
+                            const { topCountry, topDemographic } = getVerifiedAudienceSlices(
+                              creator.audienceInsights,
+                            );
+                            return (
+                              <>
+                                <div className="mobile-metric-item">
+                                  <span className="mobile-metric-label">Audience Geo</span>
+                                  <strong className="mobile-metric-value">
+                                    {topCountry
+                                      ? `${getCountryFlag(topCountry.label)} ${topCountry.label} · ${topCountry.sharePercent}%`
+                                      : `${getCountryFlag(creator.creatorCountry)} ${creator.creatorCountry ?? "Global"} · OAuth Req`}
+                                  </strong>
+                                </div>
+                                <div className="mobile-metric-item">
+                                  <span className="mobile-metric-label">Audience Age</span>
+                                  <strong className="mobile-metric-value">
+                                    {topDemographic
+                                      ? `${topDemographic.label} · ${topDemographic.sharePercent}%`
+                                      : "Requires OAuth"}
+                                  </strong>
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
 
                         <div className="mobile-card-provenance">

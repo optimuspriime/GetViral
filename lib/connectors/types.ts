@@ -33,6 +33,8 @@ export interface NormalizedCreator {
   reachMetric: "avg_views" | "avg_live_viewers" | null;
   country: string | null;
   category: string | null;
+  contentType?: string | null;
+  channelCreatedAt?: string | null;
   language?: string | null;
   businessContact: {
     email: string;

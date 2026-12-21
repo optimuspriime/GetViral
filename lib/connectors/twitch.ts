@@ -2,6 +2,7 @@ import "server-only";
 import type { ConnectorResponse, NormalizedCreator, PlatformCapability } from "./types";
 import { searchCache } from "./cache";
 import { detectCreatorCountry } from "@/lib/country-detector";
+import { extractContentTypeFormat } from "@/lib/creator-metadata";
 
 export const twitchCapabilities: PlatformCapability = {
   platform: "Twitch",
@@ -211,6 +212,11 @@ export async function searchTwitch(
         reachMetric: "avg_live_viewers",
         country,
         category: ch.game_name || "Gaming",
+        contentType: extractContentTypeFormat({
+          category: ch.game_name || "Gaming",
+          title: ch.display_name,
+          isLiveStream: ch.is_live,
+        }),
         businessContact: null,
         isLiveStream: ch.is_live,
         liveViewerCount: liveViewers,

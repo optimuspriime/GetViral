@@ -30,6 +30,8 @@ import { getLiveBrowseCreators } from "../lib/connectors/browse";
 import { searchCache } from "../lib/connectors/cache";
 import type { NormalizedCreator, ConnectorResponse } from "../lib/connectors/types";
 import { TEST_FIXTURE_CREATORS } from "./fixtures/sample-creators";
+import { extractContentTypeFormat, formatChannelAgeLabel } from "../lib/creator-metadata";
+import { getVerifiedAudienceSlices, scalePercentBar } from "../lib/metrics";
 
 test("Federated Connectors Test Suite", async (t) => {
   // Save original env vars
@@ -910,6 +912,94 @@ test("Federated Connectors Test Suite", async (t) => {
       if (prevYtKey) process.env.YOUTUBE_DATA_API_KEY = prevYtKey;
       else delete process.env.YOUTUBE_DATA_API_KEY;
     }
+  });
+
+  await t.test("19. Enterprise Content Type, Channel Age, and Audience OAuth Truth Guards", () => {
+    const gamingFormat = extractContentTypeFormat({
+      category: "Gaming",
+      isLiveStream: true,
+      title: "Valorant Ranked Push",
+    });
+    assert.equal(gamingFormat, "Live · Gaming");
+
+    const shortsFormat = extractContentTypeFormat({
+      category: "Education",
+      isLiveStream: false,
+      bio: "Weekly coding tutorials and 60-second YouTube Shorts",
+      hasShorts: true,
+    });
+    assert.equal(shortsFormat, "Shorts & Long-Form");
+
+    const eduFormat = extractContentTypeFormat({
+      category: "Education",
+      isLiveStream: false,
+      bio: "Deep-dive system design tutorials",
+    });
+    assert.equal(eduFormat, "Education / Tutorial");
+
+    const oldDate = new Date(Date.now() - 3 * 365 * 86_400_000 - 40 * 86_400_000).toISOString();
+    const ageLabel = formatChannelAgeLabel(oldDate);
+    assert.ok(ageLabel && ageLabel.includes("· 3y"), `Expected YYYY · 3y tenure label, got ${ageLabel}`);
+    assert.equal(formatChannelAgeLabel("not-a-date"), null);
+    assert.equal(formatChannelAgeLabel(null), null);
+
+    // Must ignore estimated/public insights for verified Audience Geo & Age
+    const unauthSlices = getVerifiedAudienceSlices([
+      {
+        dimension: "country",
+        value: "United States",
+        amount: 60,
+        unit: "%",
+        collectedAt: "2026-01-01T00:00:00Z",
+        source: "Estimated",
+        status: "estimated",
+        confidence: 0.4,
+      },
+      {
+        dimension: "demographic",
+        value: "Male · 18–24",
+        amount: 42,
+        unit: "%",
+        collectedAt: "2026-01-01T00:00:00Z",
+        source: "Estimated",
+        status: "estimated",
+        confidence: 0.4,
+      },
+    ]);
+    assert.equal(unauthSlices.topCountry, null);
+    assert.equal(unauthSlices.topDemographic, null);
+
+    const authSlices = getVerifiedAudienceSlices([
+      {
+        dimension: "country",
+        value: "Brazil",
+        amount: 48.6,
+        unit: "%",
+        collectedAt: "2026-01-01T00:00:00Z",
+        source: "Creator Authorized Analytics",
+        status: "creator_authorized",
+        confidence: 1,
+      },
+      {
+        dimension: "demographic",
+        value: "Male · 18–24",
+        amount: 39.2,
+        unit: "%",
+        collectedAt: "2026-01-01T00:00:00Z",
+        source: "Creator Authorized Analytics",
+        status: "creator_authorized",
+        confidence: 1,
+      },
+    ]);
+    assert.equal(authSlices.topCountry?.label, "Brazil");
+    assert.equal(authSlices.topCountry?.sharePercent, 48.6);
+    assert.equal(authSlices.topDemographic?.label, "Male · 18–24");
+    assert.equal(authSlices.topDemographic?.sharePercent, 39.2);
+
+    assert.equal(scalePercentBar(0, 100), 0);
+    assert.equal(scalePercentBar(1, 1000), 4);
+    assert.equal(scalePercentBar(500, 1000), 50);
+    assert.equal(scalePercentBar(1500, 1000), 100);
   });
 
   // Restore env vars
