@@ -17,7 +17,6 @@ import {
   Mail,
   Radio,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Trophy,
 } from "lucide-react";
@@ -855,8 +854,6 @@ export default function RankingsHubPage() {
                         <th>Category / Game</th>
                         <th>{activeTab === "live" ? "Broadcast & Origin" : "Origin & Language"}</th>
                         <th>Channel Age</th>
-                        <th>Audience Geo</th>
-                        <th>Audience Age</th>
                         <th>Live CCV</th>
                         <th>Followers / Subs</th>
                         <th>{activeTab === "live" ? "Peak & Hours Watched" : "Hours Watched / Reach"}</th>
@@ -947,50 +944,6 @@ export default function RankingsHubPage() {
                                   <span className="enterprise-age-text">{stream.channelAgeLabel}</span>
                                 ) : (
                                   <span className="muted">—</span>
-                                )}
-                              </td>
-                              <td>
-                                {stream.verifiedAudienceCountry ? (
-                                  <span
-                                    className="enterprise-verified-pill"
-                                    title={`Authorized: ${stream.verifiedAudienceCountry.source}`}
-                                  >
-                                    <ShieldCheck size={11} />
-                                    {getCountryFlag(stream.verifiedAudienceCountry.label)}{" "}
-                                    {stream.verifiedAudienceCountry.label} ·{" "}
-                                    {stream.verifiedAudienceCountry.sharePercent}%
-                                  </span>
-                                ) : (
-                                  <div className="enterprise-oauth-stack">
-                                    <span>
-                                      {getCountryFlag(stream.country)} {stream.country ?? "Global"} origin
-                                    </span>
-                                    <span
-                                      className="enterprise-oauth-pill"
-                                      title="Exact viewer country splits require creator YouTube Analytics OAuth"
-                                    >
-                                      <Lock size={9} /> OAuth Req
-                                    </span>
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                {stream.verifiedAudienceAge ? (
-                                  <span
-                                    className="enterprise-verified-pill"
-                                    title={`Authorized: ${stream.verifiedAudienceAge.source}`}
-                                  >
-                                    <ShieldCheck size={11} />
-                                    {stream.verifiedAudienceAge.label} ·{" "}
-                                    {stream.verifiedAudienceAge.sharePercent}%
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="enterprise-oauth-pill"
-                                    title="Viewer age and gender demographics require creator OAuth"
-                                  >
-                                    <Lock size={9} /> OAuth Req
-                                  </span>
                                 )}
                               </td>
                               <td className="tabular-nums">
@@ -1119,50 +1072,6 @@ export default function RankingsHubPage() {
                                   <span className="enterprise-age-text">{ch.channelAgeLabel}</span>
                                 ) : (
                                   <span className="muted">—</span>
-                                )}
-                              </td>
-                              <td>
-                                {ch.verifiedAudienceCountry ? (
-                                  <span
-                                    className="enterprise-verified-pill"
-                                    title={`Authorized: ${ch.verifiedAudienceCountry.source}`}
-                                  >
-                                    <ShieldCheck size={11} />
-                                    {getCountryFlag(ch.verifiedAudienceCountry.label)}{" "}
-                                    {ch.verifiedAudienceCountry.label} ·{" "}
-                                    {ch.verifiedAudienceCountry.sharePercent}%
-                                  </span>
-                                ) : (
-                                  <div className="enterprise-oauth-stack">
-                                    <span>
-                                      {getCountryFlag(ch.country)} {ch.country ?? "Global"} origin
-                                    </span>
-                                    <span
-                                      className="enterprise-oauth-pill"
-                                      title="Exact viewer country splits require creator YouTube Analytics OAuth"
-                                    >
-                                      <Lock size={9} /> OAuth Req
-                                    </span>
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                {ch.verifiedAudienceAge ? (
-                                  <span
-                                    className="enterprise-verified-pill"
-                                    title={`Authorized: ${ch.verifiedAudienceAge.source}`}
-                                  >
-                                    <ShieldCheck size={11} />
-                                    {ch.verifiedAudienceAge.label} ·{" "}
-                                    {ch.verifiedAudienceAge.sharePercent}%
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="enterprise-oauth-pill"
-                                    title="Viewer age and gender demographics require creator OAuth"
-                                  >
-                                    <Lock size={9} /> OAuth Req
-                                  </span>
                                 )}
                               </td>
                               <td className="tabular-nums">

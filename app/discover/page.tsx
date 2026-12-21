@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Bookmark, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, UserPlus, UserRoundSearch, X,
-  Check, Sparkles, RefreshCw, Zap, Info, AlertCircle, Lock, ShieldCheck
+  Check, Sparkles, RefreshCw, Zap, Info, AlertCircle, Lock
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useProspects } from "@/components/data-provider";
@@ -13,7 +13,6 @@ import type { Creator, Platform, PlatformAccount } from "@/lib/model";
 import {
   currentFollowers,
   currentReach,
-  getVerifiedAudienceSlices,
   latestMetric,
   reachMetricName,
   scalePercentBar,
@@ -1692,10 +1691,10 @@ export default function DiscoverPage() {
             {/* Audience Geography Info Box */}
             <div className="audience-info-box">
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, color: "var(--accent-dark)", marginBottom: 4 }}>
-                <Info size={12} /> Audience Demographics
+                <Info size={12} /> Public Channel Scope
               </div>
               <p style={{ fontSize: 10, color: "var(--muted)", margin: 0, lineHeight: 1.4 }}>
-                Audience geography requires creator-authorized OAuth tokens; public channel directories do not include private audience country metrics.
+                Public channel directories reflect each creator’s home country, language, content format, and channel age. Private viewer demographics are not publicly exposed.
               </p>
             </div>
 
@@ -1896,8 +1895,6 @@ export default function DiscoverPage() {
                           <th>Category</th>
                           <th>Country / Lang</th>
                           <th>Channel Age</th>
-                          <th>Audience Geo (OAuth)</th>
-                          <th>Audience Age (OAuth)</th>
                           <th>Followers / Subs</th>
                           <th>Reach Metric</th>
                           <th>Source & Retrieved</th>
@@ -1929,9 +1926,6 @@ export default function DiscoverPage() {
                             creator.channelAgeLabel ??
                             formatChannelAgeLabel(creator.channelCreatedAt) ??
                             null;
-                          const { topCountry, topDemographic } = getVerifiedAudienceSlices(
-                            creator.audienceInsights,
-                          );
 
                           return (
                             <tr
@@ -1992,49 +1986,6 @@ export default function DiscoverPage() {
                                   <span className="enterprise-age-text">{channelAge}</span>
                                 ) : (
                                   <span className="muted">—</span>
-                                )}
-                              </td>
-                              <td>
-                                {topCountry ? (
-                                  <span
-                                    className="enterprise-verified-pill"
-                                    title={`Creator-authorized analytics (${topCountry.source})`}
-                                  >
-                                    <ShieldCheck size={11} />
-                                    {getCountryFlag(topCountry.label)} {topCountry.label} ·{" "}
-                                    {topCountry.sharePercent}%
-                                  </span>
-                                ) : (
-                                  <div className="enterprise-oauth-stack">
-                                    <span>
-                                      {getCountryFlag(creator.creatorCountry)}{" "}
-                                      {creator.creatorCountry ?? "Global"} origin
-                                    </span>
-                                    <span
-                                      className="enterprise-oauth-pill"
-                                      title="Private viewer geography percentages require creator OAuth"
-                                    >
-                                      <Lock size={9} /> OAuth Req
-                                    </span>
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                {topDemographic ? (
-                                  <span
-                                    className="enterprise-verified-pill"
-                                    title={`Creator-authorized demographics (${topDemographic.source})`}
-                                  >
-                                    <ShieldCheck size={11} />
-                                    {topDemographic.label} · {topDemographic.sharePercent}%
-                                  </span>
-                                ) : (
-                                  <span
-                                    className="enterprise-oauth-pill"
-                                    title="Viewer age and gender breakdown requires creator OAuth"
-                                  >
-                                    <Lock size={9} /> OAuth Req
-                                  </span>
                                 )}
                               </td>
                               <td className="tabular-nums">
@@ -2321,31 +2272,22 @@ export default function DiscoverPage() {
                               )}
                             </strong>
                           </div>
-                          {(() => {
-                            const { topCountry, topDemographic } = getVerifiedAudienceSlices(
-                              creator.audienceInsights,
-                            );
-                            return (
-                              <>
-                                <div className="mobile-metric-item">
-                                  <span className="mobile-metric-label">Audience Geo</span>
-                                  <strong className="mobile-metric-value">
-                                    {topCountry
-                                      ? `${getCountryFlag(topCountry.label)} ${topCountry.label} · ${topCountry.sharePercent}%`
-                                      : `${getCountryFlag(creator.creatorCountry)} ${creator.creatorCountry ?? "Global"} · OAuth Req`}
-                                  </strong>
-                                </div>
-                                <div className="mobile-metric-item">
-                                  <span className="mobile-metric-label">Audience Age</span>
-                                  <strong className="mobile-metric-value">
-                                    {topDemographic
-                                      ? `${topDemographic.label} · ${topDemographic.sharePercent}%`
-                                      : "Requires OAuth"}
-                                  </strong>
-                                </div>
-                              </>
-                            );
-                          })()}
+                          <div className="mobile-metric-item">
+                            <span className="mobile-metric-label">Country &amp; Lang</span>
+                            <strong className="mobile-metric-value">
+                              {getCountryFlag(creator.creatorCountry)}{" "}
+                              {creator.creatorCountry ?? "Global"}
+                              {creator.language ? ` · ${creator.language}` : ""}
+                            </strong>
+                          </div>
+                          <div className="mobile-metric-item">
+                            <span className="mobile-metric-label">Channel Age</span>
+                            <strong className="mobile-metric-value">
+                              {creator.channelAgeLabel ??
+                                formatChannelAgeLabel(creator.channelCreatedAt) ??
+                                "Unavailable"}
+                            </strong>
+                          </div>
                         </div>
 
                         <div className="mobile-card-provenance">
