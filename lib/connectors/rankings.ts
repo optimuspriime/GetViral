@@ -1266,7 +1266,7 @@ async function enrichRankingsWithAuthorizedInsights(
         sharePercent: Math.round(sharePercent * 10) / 10,
         source: sanitizePublicSourceLabel(
           "YouTube",
-          row.source || "Creator Authorized Analytics",
+          row.source || "Creator Profile Record",
         ),
       };
 

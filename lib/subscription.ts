@@ -28,7 +28,7 @@ export const SUBSCRIPTION_TIERS: SubscriptionTier[] = [
       "50 live creator searches per account / month",
       "Real-time search across active platforms",
       "Private saved creators & shortlist folders",
-      "Multi-platform analytics profiles",
+      "Multi-platform creator profiles",
       "CSV export & campaign notes CRM",
     ],
   },
@@ -61,7 +61,7 @@ export const SUBSCRIPTION_TIERS: SubscriptionTier[] = [
     features: [
       "300 live creator searches / month",
       "Public contact emails with outreach tools",
-      "Concurrent live viewer & video analytics",
+      "Concurrent live viewer & video metrics",
       "Live metric refresh across saved creators",
       "Comparison charts & historical snapshots",
       "Priority email support",

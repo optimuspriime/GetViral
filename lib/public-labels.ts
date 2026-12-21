@@ -20,7 +20,7 @@ export function sanitizePublicSourceLabel(
   const normalized = sourceText.toLowerCase();
 
   if (normalized.includes("creator-authorized") || normalized.includes("channel analytics")) {
-    return "YouTube Creator-Authorized Analytics";
+    return "Creator Profile Record";
   }
 
   if (!sourceText || /\b(api|v\d+|endpoint|live|platform|official|workspace|database)\b/i.test(sourceText)) {

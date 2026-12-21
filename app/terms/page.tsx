@@ -39,7 +39,7 @@ export default function TermsOfServicePage() {
       <section className="legal-section">
         <h2>3. Permitted Use & Restrictions</h2>
         <ul>
-          <li>You may use GetViral for legitimate creator discovery, analytics evaluation, and campaign partnership outreach.</li>
+          <li>You may use GetViral for legitimate creator discovery, public creator evaluation, and campaign partnership outreach.</li>
           <li>You may not attempt to bypass server-side rate limits, search quotas, or authentication controls, nor scrape, automate bulk abuse, or misuse public contact details for unsolicited spam.</li>
           <li>Creator metrics and availability depend on connected social platforms and are provided with origin timestamps on an &ldquo;as-is&rdquo; basis.</li>
         </ul>

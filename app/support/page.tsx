@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Support & Help Center",
-  description: "Get help with GetViral creator search, platform capabilities, account privacy, and OAuth access.",
+  description: "Get help with GetViral creator search, platform capabilities, and account privacy.",
 };
 
 export default function SupportPage() {

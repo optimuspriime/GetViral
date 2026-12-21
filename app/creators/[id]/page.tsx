@@ -207,7 +207,7 @@ export default function CreatorProfilePage() {
         if (bypassCache) {
           sp.set("refresh", "1");
         }
-        const res = await fetch(`/api/analytics/public-youtube?${sp.toString()}`, {
+        const res = await fetch(`/api/public-audit/youtube?${sp.toString()}`, {
           cache: "no-store",
         });
         const data = (await res.json()) as PublicYouTubeAuditResponse;
@@ -215,7 +215,7 @@ export default function CreatorProfilePage() {
           setPublicAudit(data.audit);
         } else {
           setPublicAudit(null);
-          setPublicAuditError(data.error || "Unable to load recent upload analytics.");
+          setPublicAuditError(data.error || "Unable to load recent public uploads summary.");
         }
       } catch {
         setPublicAuditError("Network error while loading public channel audit.");
@@ -611,8 +611,8 @@ export default function CreatorProfilePage() {
 
                   <div className="public-audit-disclaimer">
                     <strong>Honest Data Boundary:</strong> Language mix is sampled from public
-                    comments on recent uploads. Exact viewer age, gender, and country percentages
-                    are private to the channel owner and require Creator OAuth consent.
+                    comments on recent uploads. Private viewer age, gender, and country
+                    percentages are not publicly exposed.
                   </div>
                 </div>
               </div>

@@ -274,10 +274,10 @@ test("Security, Auth Token, Quota & Sync Integrity Suite", async (t) => {
     const corrupted = `${parts[0]}.${parts[1]}.${parts[2].slice(0, -4)}XXXX`;
     assert.equal(decryptJsonValue<typeof payload>(corrupted), null);
 
-    // Preserves Creator-Authorized public source label cleanly
+    // Preserves normalized creator profile label without OAuth/Analytics branding
     assert.equal(
       sanitizePublicSourceLabel("YouTube", "YouTube Creator-Authorized Analytics"),
-      "YouTube Creator-Authorized Analytics",
+      "Creator Profile Record",
     );
   });
 });
